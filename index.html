@@ -1,0 +1,2203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Puget Sound Logistics Intelligence</title>
+  <meta name="description" content="Regional supply chain and location analytics for 15 Puget Sound cities in King, Pierce and Snohomish counties.">
+
+  <!-- Libraries (loaded from public CDNs) -->
+  <link href="https://api.mapbox.com/mapbox-gl-js/v3.7.0/mapbox-gl.css" rel="stylesheet">
+  <script src="https://api.mapbox.com/mapbox-gl-js/v3.7.0/mapbox-gl.js"></script>
+  <script src="https://d3js.org/d3.v7.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+  <!-- ====================================================================
+       1. STYLES
+       ==================================================================== -->
+  <style>
+    /* ---------- Design tokens ---------- */
+    :root {
+      --nav: #122B40;          /* primary navigation */
+      --primary: #327B85;      /* primary analytical color */
+      --secondary: #234C69;    /* secondary analytical color */
+      --bg: #F2F5F8;           /* page background */
+      --panel: #FFFFFF;        /* panel background */
+      --text: #243447;         /* main text */
+      --muted: #64748B;        /* secondary text */
+      --border: #DDE4EA;       /* borders */
+      --freight: #D1A054;      /* freight network accent */
+      --risk: #B45353;         /* risk and negative indicators */
+      --hover: #EEF3F6;
+      --radius: 4px;
+      --side-width: 400px;
+      --font: Inter, "Source Sans 3", "Segoe UI", system-ui, -apple-system, Arial, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; }
+    body { font-family: var(--font); font-size: 13px; line-height: 1.4; color: var(--text); background: var(--bg); overflow: hidden; }
+    h1, h2, h3, h4, p { margin: 0; }
+    button, select, input { font-family: inherit; font-size: 12px; color: var(--text); }
+    a { color: var(--secondary); }
+    table { border-collapse: collapse; }
+    .num { font-variant-numeric: tabular-nums; }
+    .muted { color: var(--muted); }
+    .hidden { display: none !important; }
+
+    /* ---------- Application frame ---------- */
+    .app { display: grid; grid-template-rows: 48px minmax(0, 1fr); height: 100vh; }
+
+    /* Navigation bar */
+    .topbar { display: flex; align-items: center; gap: 24px; padding: 0 16px; background: var(--nav); color: #fff; min-width: 0; }
+    .brand { display: flex; align-items: center; gap: 10px; flex: 0 0 auto; }
+    .brand-mark { width: 24px; height: 24px; flex: 0 0 auto; }
+    .brand-title { font-size: 14px; font-weight: 600; letter-spacing: 0.1px; white-space: nowrap; }
+    .brand-sub { font-size: 11px; color: #A9BBCB; white-space: nowrap; }
+    .tabs { display: flex; gap: 2px; height: 100%; overflow-x: auto; scrollbar-width: none; }
+    .tab { background: none; border: 0; border-bottom: 3px solid transparent; color: #C5D2DE; padding: 0 14px; cursor: pointer; font-weight: 500; white-space: nowrap; }
+    .tab:hover { color: #fff; background: rgba(255, 255, 255, 0.06); }
+    .tab.active { color: #fff; border-bottom-color: var(--freight); }
+    .tab:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--freight); outline-offset: 1px; }
+
+    /* ---------- Pages ---------- */
+    .stage { position: relative; min-height: 0; }
+    .page { display: none; height: 100%; min-height: 0; }
+    .page.active { display: grid; }
+    .page-map { grid-template-columns: var(--side-width) minmax(0, 1fr); }
+    .side { overflow-y: auto; padding: 10px; background: var(--bg); border-right: 1px solid var(--border); display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+    .map-slot { position: relative; min-width: 0; min-height: 0; }
+    .page-scroll { overflow-y: auto; padding: 12px; align-content: start; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+
+    /* ---------- Panels ---------- */
+    .panel { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; min-width: 0; }
+    .panel > h3, .panel-head h3 { font-size: 12px; font-weight: 600; text-transform: none; color: var(--text); }
+    .panel-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+    .panel-note { font-size: 11px; color: var(--muted); margin-top: 6px; }
+    .panel p { margin-top: 6px; }
+    .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+
+    /* Form controls */
+    select, input[type=search], input[type=text] { border: 1px solid #C5D0DA; border-radius: var(--radius); padding: 5px 7px; background: #fff; min-width: 0; }
+    select { max-width: 100%; }
+    .btn { border: 1px solid #C5D0DA; background: #fff; border-radius: var(--radius); padding: 5px 10px; cursor: pointer; font-weight: 500; }
+    .btn:hover { background: var(--hover); }
+    .btn.primary { background: var(--secondary); border-color: var(--secondary); color: #fff; }
+    .btn.primary:hover { background: #1c3d55; }
+    .btn.small { padding: 3px 8px; font-size: 11px; }
+    label.check { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+    input[type=checkbox], input[type=radio] { accent-color: var(--primary); margin: 0; }
+    input[type=range] { accent-color: var(--primary); width: 100%; }
+    .swatch { display: inline-block; width: 18px; height: 4px; border-radius: 2px; flex: 0 0 auto; }
+    .swatch.box { width: 12px; height: 12px; border-radius: 2px; border: 1px solid rgba(0, 0, 0, 0.15); }
+
+    /* ---------- KPI strip ---------- */
+    .side > * { flex-shrink: 0; }
+    .moe { font-size: 10px; font-weight: 400; color: var(--muted); white-space: nowrap; }
+    td.n { white-space: nowrap; }
+    .kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; background: var(--border); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+    .kpi { background: var(--panel); padding: 8px 10px; min-width: 0; }
+    .kpi-label { font-size: 10.5px; color: var(--muted); line-height: 1.25; min-height: 26px; }
+    .kpi-value { font-size: 19px; font-weight: 600; color: var(--secondary); margin-top: 2px; font-variant-numeric: tabular-nums; }
+    .kpi-note { font-size: 10px; color: var(--muted); margin-top: 1px; }
+
+    /* ---------- Lists and tables ---------- */
+    .obs { margin: 0; padding-left: 16px; display: flex; flex-direction: column; gap: 5px; }
+    .obs li { padding-left: 2px; }
+    .data-table { width: 100%; font-size: 12px; }
+    .data-table th { text-align: left; font-weight: 600; color: var(--muted); font-size: 11px; border-bottom: 1px solid var(--border); padding: 5px 6px; background: #F8FAFB; position: sticky; top: 0; white-space: nowrap; }
+    .data-table td { padding: 4px 6px; border-bottom: 1px solid #EDF1F4; vertical-align: top; }
+    .data-table td.n, .data-table th.n { text-align: right; font-variant-numeric: tabular-nums; }
+    .data-table tr.sel td { background: #E6F0F2; }
+    .data-table tbody tr:hover td { background: var(--hover); }
+    .data-table th.sortable { cursor: pointer; }
+    .data-table th.sortable:hover { color: var(--text); }
+    .scroll-box { overflow: auto; max-height: 420px; border: 1px solid var(--border); border-radius: var(--radius); }
+    .na { color: var(--muted); font-style: italic; }
+    .tag { display: inline-block; font-size: 10.5px; padding: 1px 6px; border-radius: 3px; border: 1px solid var(--border); color: var(--muted); background: #F8FAFB; white-space: nowrap; }
+    .tag.warn { color: #8A3A3A; border-color: #E4C4C4; background: #FBF3F3; }
+    .tag.ok { color: #25606A; border-color: #BCD8DC; background: #EEF6F7; }
+    .notice { border-left: 3px solid var(--freight); background: #FBF7EF; padding: 7px 10px; font-size: 12px; border-radius: 0 var(--radius) var(--radius) 0; }
+    .notice.risk { border-left-color: var(--risk); background: #FBF3F3; }
+
+    /* City chips (comparison) */
+    .chips { display: flex; flex-wrap: wrap; gap: 5px; }
+    .chip { border: 1px solid #C5D0DA; background: #fff; border-radius: 14px; padding: 3px 10px; cursor: pointer; font-size: 12px; }
+    .chip:hover { background: var(--hover); }
+    .chip.on { background: var(--secondary); border-color: var(--secondary); color: #fff; }
+    .chip.disabled { opacity: 0.45; cursor: not-allowed; }
+
+    /* ---------- Charts ---------- */
+    .chart { width: 100%; min-width: 0; }
+    .chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+    .chart text { font-family: var(--font); fill: var(--text); }
+    .chart .axis text { fill: var(--muted); font-size: 10.5px; }
+    .chart .axis path, .chart .axis line { stroke: #C9D3DC; }
+    .chart .gridline line { stroke: #EDF1F4; }
+    .chart .gridline path { display: none; }
+    .bar { cursor: pointer; }
+    .tip { position: fixed; z-index: 50; pointer-events: none; background: #1B2F42; color: #fff; padding: 5px 8px; border-radius: 3px; font-size: 11.5px; max-width: 280px; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25); }
+
+    /* ---------- Map ---------- */
+    #map-wrap { position: absolute; inset: 0; }
+    #map { position: absolute; inset: 0; }
+    .map-top { position: absolute; top: 10px; left: 10px; right: 56px; display: flex; gap: 6px; align-items: flex-start; pointer-events: none; z-index: 5; }
+    .map-top > * { pointer-events: auto; }
+    .search { position: relative; width: 230px; }
+    .search input { width: 100%; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12); padding: 6px 8px; }
+    .search-results { position: absolute; top: 100%; left: 0; right: 0; background: #fff; border: 1px solid var(--border); border-radius: 0 0 var(--radius) var(--radius); max-height: 220px; overflow-y: auto; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15); }
+    .search-results button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 6px 8px; cursor: pointer; }
+    .search-results button:hover, .search-results button.act { background: var(--hover); }
+    .map-btn { background: #fff; border: 1px solid #C5D0DA; border-radius: var(--radius); padding: 6px 9px; cursor: pointer; font-weight: 500; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12); }
+    .map-btn:hover { background: var(--hover); }
+    .float { position: absolute; z-index: 5; background: #fff; border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15); font-size: 12px; }
+    .float > header { display: flex; justify-content: space-between; align-items: center; padding: 6px 9px; font-weight: 600; cursor: pointer; gap: 12px; }
+    .float > header:hover { background: var(--hover); }
+    .float .body { padding: 2px 10px 9px; }
+    .float.collapsed .body { display: none; }
+    #layers-panel { top: 50px; left: 10px; width: 210px; }
+    #legend { left: 10px; bottom: 28px; width: 230px; max-height: 48%; overflow-y: auto; }
+    #layers-panel .body label.check { padding: 2px 0; }
+    .legend-title { font-weight: 600; font-size: 11.5px; margin: 8px 0 3px; }
+    .legend-title:first-child { margin-top: 2px; }
+    .legend-item { display: flex; align-items: center; gap: 7px; font-size: 11.5px; padding: 1px 0; }
+    .legend-ramp { display: flex; height: 10px; margin: 4px 0 2px; border: 1px solid rgba(0, 0, 0, 0.12); }
+    .legend-ramp span { flex: 1; }
+    .legend-ticks { display: flex; justify-content: space-between; font-size: 10px; color: var(--muted); }
+    .legend-note { font-size: 10.5px; color: var(--muted); margin-top: 6px; }
+    .mapboxgl-popup-content { font-family: var(--font); font-size: 12px; padding: 10px 12px; border-radius: var(--radius); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2); max-width: 300px; color: var(--text); }
+    .mapboxgl-popup-content h4 { font-size: 13px; font-weight: 600; margin-bottom: 4px; padding-right: 12px; }
+    .popup-sub { color: var(--muted); font-size: 11px; margin-bottom: 4px; }
+    .popup-table { width: 100%; }
+    .popup-table td { padding: 1.5px 0; vertical-align: top; }
+    .popup-table td:first-child { color: var(--muted); padding-right: 10px; }
+    .popup-table td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+    .popup-src { margin-top: 6px; padding-top: 5px; border-top: 1px solid var(--border); font-size: 10.5px; color: var(--muted); }
+    .map-error { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 30px; text-align: center; background: var(--bg); color: var(--text); z-index: 4; }
+
+    /* ---------- Site selection page ---------- */
+    .page-site { grid-template-columns: 440px minmax(0, 1fr); }
+    .site-main { display: grid; grid-template-rows: minmax(260px, 55%) minmax(0, 45%); min-height: 0; min-width: 0; }
+    .site-detail { overflow-y: auto; padding: 10px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-content: start; border-top: 1px solid var(--border); background: var(--bg); }
+    .weight-row { display: grid; grid-template-columns: 1fr 44px; gap: 4px 8px; align-items: center; margin-top: 7px; }
+    .weight-row .lbl { grid-column: 1 / -1; display: flex; justify-content: space-between; font-size: 12px; }
+    .weight-row .val { text-align: right; font-weight: 600; }
+    .score-bar { display: flex; height: 12px; background: #EDF1F4; border-radius: 2px; overflow: hidden; }
+    .score-bar span { display: block; height: 100%; }
+    .rank-row { display: grid; grid-template-columns: 22px 92px minmax(0, 1fr) 38px; gap: 6px; align-items: center; padding: 3px 4px; cursor: pointer; border-radius: 3px; }
+    .rank-row:hover { background: var(--hover); }
+    .rank-row.sel { background: #E6F0F2; }
+    .rank-row .r { color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+    .rank-row .s { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .factor-line { display: grid; grid-template-columns: 130px 1fr 36px; gap: 8px; align-items: center; margin: 4px 0; }
+    .factor-line .reason { grid-column: 1 / -1; font-size: 11.5px; color: var(--muted); margin: -2px 0 4px; }
+    .cov-table td, .cov-table th { text-align: center; padding: 2px 3px; font-size: 11px; }
+    .cov-table td:first-child, .cov-table th:first-child { text-align: left; }
+
+    /* ---------- Methodology page ---------- */
+    .doc { max-width: 1180px; width: 100%; margin: 0 auto; display: grid; gap: 12px; }
+    .doc h2 { font-size: 15px; font-weight: 600; margin-bottom: 6px; }
+    .doc h4 { font-size: 12px; margin: 10px 0 3px; }
+    .doc ul, .doc ol { margin: 4px 0 0; padding-left: 18px; }
+    .doc li { margin: 2px 0; }
+    .formula { font-family: Consolas, "Courier New", monospace; font-size: 12px; background: #F4F7F9; border: 1px solid var(--border); border-radius: var(--radius); padding: 6px 8px; margin: 5px 0; overflow-x: auto; white-space: pre; }
+
+    /* ---------- Narrow screens ---------- */
+    @media (max-width: 980px) {
+      body { overflow: auto; }
+      .app { height: auto; min-height: 100vh; grid-template-rows: auto auto; }
+      .topbar { flex-wrap: wrap; padding: 6px 12px; gap: 6px 16px; }
+      .tabs { width: 100%; height: 36px; }
+      .page, .page.active { height: auto; }
+      .page-map, .page-site { grid-template-columns: minmax(0, 1fr); }
+      .side { border-right: 0; overflow: visible; }
+      .map-slot { height: 70vh; min-height: 420px; order: -1; }
+      .site-main { grid-template-rows: 70vh auto; }
+      .site-detail { grid-template-columns: minmax(0, 1fr); overflow: visible; }
+      .grid-2, .grid-3 { grid-template-columns: minmax(0, 1fr); }
+      .page-scroll { overflow: visible; }
+      .search { width: 170px; }
+      .panel { overflow-x: auto; max-width: 100%; }
+      .site-detail > *, .page-scroll > * { min-width: 0; }
+      .map-slot { height: 62vh; min-height: 380px; }
+    }
+
+    /* Shared selection: chart marks and table rows linked to the map */
+    [data-geoid].is-selected .fill, [data-geoid].is-selected.fill { stroke: #122B40; stroke-width: 2px; }
+    [data-geoid].is-hover .fill, [data-geoid].is-hover.fill { stroke: #122B40; stroke-width: 1.2px; }
+    g.bar.is-selected .lbl { font-weight: 700; }
+    .legend-icon { display: inline-flex; width: 16px; height: 16px; vertical-align: middle; }
+    .rank-row.is-hover, tr.is-hover { background: #EEF3F6; }
+  </style>
+</head>
+
+<body>
+  <!-- ====================================================================
+       2. PAGE STRUCTURE
+       ==================================================================== -->
+  <div class="app">
+
+    <header class="topbar">
+      <div class="brand">
+        <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true">
+          <rect width="24" height="24" rx="3" fill="#327B85"/>
+          <path d="M4 17 L9 10 L13 14 L20 6" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="20" cy="6" r="1.8" fill="#D1A054"/>
+        </svg>
+        <div>
+          <div class="brand-title">Puget Sound Logistics Intelligence</div>
+          <div class="brand-sub">Regional Supply Chain &amp; Location Analytics</div>
+        </div>
+      </div>
+      <nav class="tabs" id="tabs" aria-label="Pages">
+        <button class="tab active" data-page="overview">Regional Overview</button>
+        <button class="tab" data-page="compare">City Comparison</button>
+        <button class="tab" data-page="freight">Freight Network</button>
+        <button class="tab" data-page="site">Site Selection</button>
+        <button class="tab" data-page="method">Data &amp; Methodology</button>
+      </nav>
+    </header>
+
+    <main class="stage">
+
+      <!-- Page 1: Regional Overview -->
+      <section class="page page-map active" id="page-overview">
+        <aside class="side">
+          <div class="kpis" id="kpis"></div>
+          <div class="panel">
+            <div class="panel-head"><h3>Map indicator</h3></div>
+            <select id="indicator-select" aria-label="Map indicator" style="width:100%"></select>
+            <p class="panel-note" id="indicator-note"></p>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h3 id="rank-title">Top cities</h3><span class="muted" id="rank-sub"></span></div>
+            <div class="chart" id="rank-chart"></div>
+            <p class="panel-note">Click a bar or a city on the map to select it. Cities without a published value are listed as not available, not as zero.</p>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h3>Observations from the data</h3></div>
+            <ul class="obs" id="observations"></ul>
+            <p class="panel-note">Generated from the processed indicators each time the page loads; they are screening observations, not forecasts.</p>
+          </div>
+        </aside>
+        <div class="map-slot" id="slot-overview"></div>
+      </section>
+
+      <!-- Page 2: City Comparison -->
+      <section class="page page-scroll" id="page-compare">
+        <div class="panel">
+          <div class="panel-head">
+            <h3>Select 2 to 5 cities to compare</h3>
+            <span class="row">
+              <button class="btn small" id="export-compare">Export comparison (CSV)</button>
+              <button class="btn small" id="export-all">Export all cities (CSV)</button>
+            </span>
+          </div>
+          <div class="chips" id="city-chips"></div>
+        </div>
+        <div class="grid-2" style="grid-template-columns: minmax(0,1.25fr) minmax(0,1fr);">
+          <div class="panel">
+            <div class="panel-head"><h3>Side-by-side comparison</h3><span class="muted" id="compare-sub"></span></div>
+            <div class="scroll-box" style="max-height: 640px"><table class="data-table" id="compare-table"></table></div>
+            <p class="panel-note">Hover a metric name for its definition. "n/a" means the value is not published or not available, never zero. Margins of error (ACS) are in parentheses.</p>
+          </div>
+          <div style="display:grid; gap:12px; align-content:start; min-width:0;">
+            <div class="panel">
+              <div class="panel-head"><h3>Selected cities against the 15-city median</h3></div>
+              <div class="chart" id="grouped-chart"></div>
+              <p class="panel-note">Each indicator is indexed so that the median of all 15 cities = 100. Index above 100 is above the median city. Bars are missing where data are not available.</p>
+            </div>
+            <div class="panel">
+              <div class="panel-head"><h3>Which markets have demand but limited freight access?</h3></div>
+              <div class="chart" id="scatter-chart"></div>
+              <p class="panel-note">Population (market size) against T-1/T-2 corridor miles per square mile. Cities in the lower right are large markets with comparatively little major-corridor frontage inside their boundaries.</p>
+            </div>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-head">
+            <h3>Rank all 15 cities</h3>
+            <span class="row"><label for="rank-metric" class="muted">Indicator</label><select id="rank-metric"></select></span>
+          </div>
+          <div class="scroll-box"><table class="data-table" id="rank-table"></table></div>
+          <p class="panel-note">Click a column heading to sort. The first column is the rank under the chosen indicator; the larger value ranks first.</p>
+        </div>
+      </section>
+
+      <!-- Page 3: Freight Network -->
+      <section class="page page-map" id="page-freight">
+        <aside class="side">
+          <div class="panel">
+            <div class="panel-head"><h3>Truck corridors (WSDOT FGTS)</h3></div>
+            <div class="row" style="margin-bottom:6px">
+              <label class="check"><input type="radio" name="truck-view" value="class" checked> By freight class</label>
+              <label class="check"><input type="radio" name="truck-view" value="traffic"> By truck traffic</label>
+            </div>
+            <div id="class-filters"></div>
+            <p class="panel-note" id="class-note"></p>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h3>Facilities</h3></div>
+            <div id="facility-filters"></div>
+            <p class="panel-note">WSDOT freight intermodal facilities (2019). No verified warehouse or distribution-center inventory was found in public sources, so no warehouse layer is shown.</p>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h3>Freight corridor mileage by city</h3></div>
+            <div class="chart" id="mileage-chart"></div>
+            <p class="panel-note">Miles of FGTS centerline inside each city boundary, by class (UTM 10N measurement). Segment tonnage is not summed: it is a per-segment estimate, not a city freight volume.</p>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h3>Facilities by type and city</h3></div>
+            <div class="chart" id="facility-chart"></div>
+            <p class="panel-note" id="facility-note"></p>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h3>Regional cargo trend</h3><span class="tag">Region level</span></div>
+            <div class="chart" id="cargo-chart"></div>
+            <p class="panel-note" id="cargo-note"></p>
+          </div>
+        </aside>
+        <div class="map-slot" id="slot-freight"></div>
+      </section>
+
+      <!-- Page 4: Site Selection -->
+      <section class="page page-site" id="page-site">
+        <aside class="side">
+          <div class="notice risk"><strong>Screening model, not a site recommendation.</strong> It ranks cities from public indicators to decide where to look further. It does not use parcels, vacancy, lease rates or road routing.</div>
+          <div class="panel">
+            <div class="panel-head"><h3>Business scenario</h3></div>
+            <select id="preset-select" style="width:100%" aria-label="Scenario preset"></select>
+            <p class="panel-note" id="preset-note"></p>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h3>Factor weights</h3><span class="muted" id="weight-total"></span></div>
+            <div id="weights"></div>
+            <p class="panel-note">Weights are rescaled to add up to 100% automatically.</p>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h3>City ranking</h3><span class="muted" id="rank-status"></span></div>
+            <div id="site-ranking"></div>
+            <p class="panel-note" id="site-ranking-note"></p>
+          </div>
+        </aside>
+        <div class="site-main">
+          <div class="map-slot" id="slot-site"></div>
+          <div class="site-detail" id="site-detail"></div>
+        </div>
+      </section>
+
+      <!-- Page 5: Data and Methodology -->
+      <section class="page page-scroll" id="page-method">
+        <div class="doc" id="method-doc"></div>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- The single map element; it is moved into the visible page's map slot -->
+  <div id="map-wrap">
+    <div id="map" aria-label="Map"></div>
+    <div class="map-top">
+      <div class="search">
+        <input type="search" id="city-search" placeholder="Search city" autocomplete="off" aria-label="Search city">
+        <div class="search-results hidden" id="search-results"></div>
+      </div>
+      <button class="map-btn" id="fit-btn" title="Zoom to the 15-city study area">Fit study area</button>
+      <button class="map-btn" id="layers-btn" title="Show or hide map layers">Layers</button>
+    </div>
+    <div class="float collapsed" id="layers-panel">
+      <header id="layers-head"><span>Map layers</span><span aria-hidden="true">+</span></header>
+      <div class="body" id="layers-body"></div>
+    </div>
+    <div class="float" id="legend">
+      <header id="legend-head"><span>Legend</span><span aria-hidden="true">&minus;</span></header>
+      <div class="body" id="legend-body"></div>
+    </div>
+  </div>
+  <div class="tip hidden" id="tip"></div>
+
+
+  <script>
+  /* ====================================================================
+     3. APPLICATION CONFIGURATION
+     ==================================================================== */
+
+  // Mapbox PUBLIC access token (pk.*). It is meant for browser use; restrict it to your site URLs in your Mapbox account.
+  // Never put a secret token (sk.*) in this file.
+  const MAPBOX_TOKEN = 'YOUR_MAPBOX_PUBLIC_TOKEN';
+
+  // Data files (relative paths so the site works on GitHub Pages)
+  const FILES = {
+    cities:        'data/cities.geojson',
+    indicators:    'data/city_indicators.csv',
+    coverage:      'data/data_coverage.csv',
+    dictionary:    'data/data_dictionary.csv',
+    truck:         'data/freight_truck.geojson',
+    economic:      'data/freight_economic_corridors.geojson',
+    rail:          'data/freight_rail.geojson',
+    facilities:    'data/freight_facilities.geojson',
+    centers:       'data/industrial_centers.geojson',
+    zoning:        'data/industrial_zoning.geojson',
+    wages:         'data/county_wages.csv',
+    cargoAnnual:   'data/nwsa_cargo_annual_teu.csv',
+    cargoMonthly:  'data/nwsa_cargo_monthly_teu.csv',
+    summary:       'data/processing_summary.json'
+  };
+
+  // Colors (design system)
+  const COLOR = {
+    nav: '#122B40', primary: '#327B85', secondary: '#234C69', text: '#243447', muted: '#64748B',
+    border: '#DDE4EA', freight: '#D1A054', risk: '#B45353', noData: '#E4E9EE'
+  };
+  // Sequential ramp used for city choropleths (light to dark, ends at the secondary analytical color)
+  const RAMP = ['#E3EEF0', '#B4D3D8', '#7DB0B8', '#327B85', '#234C69'];
+
+  // WSDOT FGTS classes: colors are from the design brief; widths are [regional zoom, city zoom, street zoom]
+  const FGTS_CLASSES = [
+    { id: 'T-1', color: '#9A681F', minzoom: 0,    widths: [2.2, 3.8, 8],   label: 'T-1', note: 'Highest tonnage (T-1 and T-2: more than 4 million tons a year)' },
+    { id: 'T-2', color: '#BE8B36', minzoom: 0,    widths: [1.6, 3.0, 7],   label: 'T-2', note: 'T-1 and T-2 carry more than 4 million tons a year' },
+    { id: 'T-3', color: '#D9AF68', minzoom: 8.8,  widths: [0.9, 1.8, 5],   label: 'T-3', note: 'Strategic corridor, lower tonnage' },
+    { id: 'T-4', color: '#E4C898', minzoom: 9.6,  widths: [0.7, 1.5, 4],   label: 'T-4', note: 'Lower tonnage' },
+    { id: 'T-5', color: '#EADDC6', minzoom: 10.2, widths: [0.6, 1.3, 3.2], label: 'T-5', note: 'Lowest classified tonnage' },
+    { id: 'GAP', color: '#9AA5B1', minzoom: 9.6,  widths: [0.8, 1.6, 4],   label: 'GAP', note: 'Formerly T-1/T-2; data older than June 2021 or missing', dashed: true },
+    { id: 'NC',  color: '#CBD3DB', minzoom: 10.5, widths: [0.6, 1.2, 3],   label: 'NC',  note: 'Not classified (county road not validated at submission)' }
+  ];
+  const TRAFFIC_STEPS = [
+    { min: 0,    color: '#EADDC6', label: 'Under 250' },
+    { min: 250,  color: '#D9AF68', label: '250 to 999' },
+    { min: 1000, color: '#BE8B36', label: '1,000 to 2,999' },
+    { min: 3000, color: '#9A681F', label: '3,000 to 7,999' },
+    { min: 8000, color: '#5E3F12', label: '8,000 and more' }
+  ];
+  const FACILITY_TYPES = [
+    { id: 'Port',          label: 'Port',           color: '#234C69' },
+    { id: 'Rail',          label: 'Rail terminal',  color: '#9A681F' },
+    { id: 'Cargo Airport', label: 'Cargo airport',  color: '#327B85' }
+  ];
+
+  // Map layer groups shown in the layer panel (id -> label)
+  const LAYER_GROUPS = [
+    { id: 'cities',     label: 'City boundaries' },
+    { id: 'labels',     label: 'City names' },
+    { id: 'truck',      label: 'Truck corridors (FGTS)' },
+    { id: 'rail',       label: 'Rail corridors' },
+    { id: 'facilities', label: 'Freight facilities' },
+    { id: 'economic',   label: 'Freight economic corridors' },
+    { id: 'centers',    label: 'Industrial centers (PSRC)' },
+    { id: 'zoning',     label: 'Industrial zoning (city layers)' }
+  ];
+  // Which groups are on when a page opens
+  const PAGE_LAYERS = {
+    overview: { cities: true, labels: true, truck: true,  rail: false, facilities: true, economic: false, centers: false, zoning: false },
+    freight:  { cities: true, labels: true, truck: true,  rail: true,  facilities: true, economic: false, centers: false, zoning: false },
+    site:     { cities: true, labels: true, truck: true,  rail: false, facilities: true, economic: false, centers: true,  zoning: false }
+  };
+
+  // Sources shown in pop-ups and in the legend
+  const SRC = {
+    census: 'U.S. Census Bureau (TIGERweb 2026 boundaries)',
+    acs: 'U.S. Census Bureau, ACS 5-year 2020-2024',
+    popest: 'U.S. Census Bureau, Population Estimates, vintage 2025',
+    ec: 'U.S. Census Bureau, 2022 Economic Census',
+    lodes: 'U.S. Census Bureau, LEHD LODES 8, 2024 (workplace jobs)',
+    wsdot: 'WSDOT, Freight and Goods Transportation System (2025)',
+    wsdotEcon: 'WSDOT, Truck Freight Economic Corridors (published 2021)',
+    wsdotFac: 'WSDOT, Freight Intermodal Facilities (published 2019)',
+    psrc: 'Puget Sound Regional Council, Manufacturing/Industrial Centers',
+    zoning: 'Official city zoning layers, classified with the project crosswalk',
+    qcew: 'BLS QCEW 2024 (county level)',
+    nwsa: 'Northwest Seaport Alliance, historical cargo statistics'
+  };
+
+  /* ---------- Metric catalog ----------
+     id    = column in city_indicators.csv
+     fmt   = number format key (see FORMATS)      moe = column holding the 90% margin of error (ACS only)
+     log   = use log scale when scoring/normalizing   good = 'high' | 'low' (direction used in rankings text only) */
+  const METRICS = [
+    // Market and demand
+    { id: 'pop_est_2025', label: 'Population (2025 estimate)', unit: 'persons', fmt: 'int', group: 'Market and demand', year: '2025', src: 'popest', log: true },
+    { id: 'pop_acs', label: 'Population (ACS 5-year)', unit: 'persons', fmt: 'int', group: 'Market and demand', year: '2020-2024', src: 'acs', moe: 'pop_acs_moe' },
+    { id: 'pop_density_per_sqmi', label: 'Population density', unit: 'persons per sq mi', fmt: 'int', group: 'Market and demand', year: '2025', src: 'popest' },
+    { id: 'pop_growth_pct_2020_2025', label: 'Population growth 2020-2025', unit: 'percent', fmt: 'pct1', group: 'Market and demand', year: '2020-2025', src: 'popest' },
+    { id: 'households', label: 'Households', unit: 'households', fmt: 'int', group: 'Market and demand', year: '2020-2024', src: 'acs', moe: 'households_moe' },
+    { id: 'median_hh_income', label: 'Median household income', unit: 'US dollars', fmt: 'usd', group: 'Market and demand', year: '2020-2024', src: 'acs', moe: 'median_hh_income_moe' },
+    { id: 'ec_retail_sales_per_capita', label: 'Retail sales per resident', unit: 'US dollars', fmt: 'usd', group: 'Market and demand', year: '2022', src: 'ec' },
+    // Labor
+    { id: 'working_age_pop', label: 'Working-age population (18-64)', unit: 'persons', fmt: 'int', group: 'Labor (residents)', year: '2020-2024', src: 'acs', moe: 'working_age_pop_moe', log: true },
+    { id: 'working_age_share_pct', label: 'Working-age share of population', unit: 'percent', fmt: 'pct1', group: 'Labor (residents)', year: '2020-2024', src: 'acs', moe: 'working_age_share_pct_moe' },
+    { id: 'labor_force_participation_pct', label: 'Labor force participation rate', unit: 'percent', fmt: 'pct1', group: 'Labor (residents)', year: '2020-2024', src: 'acs', moe: 'labor_force_participation_pct_moe' },
+    { id: 'unemployment_rate_pct', label: 'Unemployment rate', unit: 'percent', fmt: 'pct1', group: 'Labor (residents)', year: '2020-2024', src: 'acs', moe: 'unemployment_rate_pct_moe' },
+    { id: 'mean_commute_min', label: 'Mean commute time', unit: 'minutes', fmt: 'dec1', group: 'Labor (residents)', year: '2020-2024', src: 'acs', moe: 'mean_commute_min_moe' },
+    // Workplace employment (LODES)
+    { id: 'wac_jobs_2024', label: 'Workplace jobs, all sectors', unit: 'jobs', fmt: 'int', group: 'Workplace jobs (LODES)', year: '2024', src: 'lodes' },
+    { id: 'wac_transwh_jobs_2024', label: 'Transportation and warehousing jobs', unit: 'jobs', fmt: 'int', group: 'Workplace jobs (LODES)', year: '2024', src: 'lodes' },
+    { id: 'wac_wholesale_jobs_2024', label: 'Wholesale trade jobs', unit: 'jobs', fmt: 'int', group: 'Workplace jobs (LODES)', year: '2024', src: 'lodes' },
+    { id: 'wac_mfg_jobs_2024', label: 'Manufacturing jobs', unit: 'jobs', fmt: 'int', group: 'Workplace jobs (LODES)', year: '2024', src: 'lodes' },
+    { id: 'wac_retail_jobs_2024', label: 'Retail trade jobs', unit: 'jobs', fmt: 'int', group: 'Workplace jobs (LODES)', year: '2024', src: 'lodes' },
+    { id: 'wac_logistics_share_pct', label: 'Logistics share of jobs (T&W + wholesale)', unit: 'percent of jobs', fmt: 'pct1', group: 'Workplace jobs (LODES)', year: '2024', src: 'lodes' },
+    { id: 'wac_lq_logistics', label: 'Logistics location quotient', unit: 'ratio (1.0 = region)', fmt: 'dec2', group: 'Workplace jobs (LODES)', year: '2024', src: 'lodes' },
+    { id: 'wac_lq_transwh', label: 'Transportation and warehousing location quotient', unit: 'ratio (1.0 = region)', fmt: 'dec2', group: 'Workplace jobs (LODES)', year: '2024', src: 'lodes' },
+    { id: 'wac_jobs_per_sqmi', label: 'Workplace job density', unit: 'jobs per sq mi', fmt: 'int', group: 'Workplace jobs (LODES)', year: '2024', src: 'lodes' },
+    { id: 'wac_transwh_jobs_per_sqmi', label: 'Transportation and warehousing job density', unit: 'jobs per sq mi', fmt: 'dec1', group: 'Workplace jobs (LODES)', year: '2024', src: 'lodes' },
+    { id: 'wac_jobs_growth_pct_2014_2024', label: 'Workplace job growth 2014-2024', unit: 'percent', fmt: 'pct1', group: 'Workplace jobs (LODES)', year: '2014-2024', src: 'lodes' },
+    { id: 'wac_transwh_growth_pct_2014_2024', label: 'Transportation and warehousing job growth 2014-2024', unit: 'percent', fmt: 'pct1', group: 'Workplace jobs (LODES)', year: '2014-2024', src: 'lodes' },
+    // Business activity (Economic Census)
+    { id: 'ec_transwh_sales_k', label: 'Transportation and warehousing revenue', unit: 'US dollars', fmt: 'usdK', group: 'Business activity (Economic Census)', year: '2022', src: 'ec' },
+    { id: 'ec_retail_sales_k', label: 'Retail sales', unit: 'US dollars', fmt: 'usdK', group: 'Business activity (Economic Census)', year: '2022', src: 'ec' },
+    { id: 'ec_wholesale_sales_k', label: 'Wholesale sales', unit: 'US dollars', fmt: 'usdK', group: 'Business activity (Economic Census)', year: '2022', src: 'ec' },
+    { id: 'ec_transwh_sales_per_capita', label: 'Transportation and warehousing revenue per resident', unit: 'US dollars', fmt: 'usd', group: 'Business activity (Economic Census)', year: '2022', src: 'ec' },
+    { id: 'ec_transwh_estab', label: 'Transportation and warehousing establishments', unit: 'establishments', fmt: 'int', group: 'Business activity (Economic Census)', year: '2022', src: 'ec' },
+    { id: 'ec_transwh_emp', label: 'Transportation and warehousing employees (Economic Census)', unit: 'employees', fmt: 'int', group: 'Business activity (Economic Census)', year: '2022', src: 'ec' },
+    { id: 'ec_transwh_payroll_k', label: 'Transportation and warehousing annual payroll', unit: 'US dollars', fmt: 'usdK', group: 'Business activity (Economic Census)', year: '2022', src: 'ec' },
+    { id: 'ec_wholesale_emp', label: 'Wholesale trade employees (Economic Census)', unit: 'employees', fmt: 'int', group: 'Business activity (Economic Census)', year: '2022', src: 'ec' },
+    { id: 'ec_retail_emp', label: 'Retail trade employees (Economic Census)', unit: 'employees', fmt: 'int', group: 'Business activity (Economic Census)', year: '2022', src: 'ec' },
+    // Freight infrastructure
+    { id: 'truck_mi_t1t2', label: 'T-1 and T-2 corridor mileage', unit: 'miles', fmt: 'dec1', group: 'Freight infrastructure', year: '2025', src: 'wsdot' },
+    { id: 'truck_t1t2_mi_per_sqmi', label: 'T-1 and T-2 corridor miles per sq mi', unit: 'miles per sq mi', fmt: 'dec2', group: 'Freight infrastructure', year: '2025', src: 'wsdot' },
+    { id: 'truck_t1t2_share_pct', label: 'T-1 and T-2 share of corridor mileage', unit: 'percent', fmt: 'pct1', group: 'Freight infrastructure', year: '2025', src: 'wsdot' },
+    { id: 'truck_mi_total', label: 'Truck corridor mileage, all classes', unit: 'miles', fmt: 'dec1', group: 'Freight infrastructure', year: '2025', src: 'wsdot' },
+    { id: 'truck_aadt_mean_lw', label: 'Average daily truck traffic (length-weighted mean)', unit: 'trucks per day', fmt: 'int', group: 'Freight infrastructure', year: 'varies by segment', src: 'wsdot' },
+    { id: 'rail_mi_total', label: 'Rail corridor mileage', unit: 'miles', fmt: 'dec1', group: 'Freight infrastructure', year: '2025', src: 'wsdot' },
+    { id: 'fac_total_count', label: 'Freight facilities inside the city', unit: 'facilities', fmt: 'int', group: 'Freight infrastructure', year: '2019', src: 'wsdotFac' },
+    { id: 'dist_nearest_facility_km', label: 'Straight-line distance to nearest freight facility', unit: 'km, straight line', fmt: 'km1', group: 'Freight infrastructure', year: '2019', src: 'wsdotFac', good: 'low' },
+    { id: 'dist_nearest_port_km', label: 'Straight-line distance to nearest port', unit: 'km, straight line', fmt: 'km1', group: 'Freight infrastructure', year: '2019', src: 'wsdotFac', good: 'low' },
+    // Industrial land
+    { id: 'zoning_ind_acres', label: 'Industrial-zoned land', unit: 'acres', fmt: 'int', group: 'Industrial land', year: 'city layers', src: 'zoning', log: true },
+    { id: 'zoning_ind_share_pct', label: 'Industrial share of mapped zoning', unit: 'percent', fmt: 'pct1', group: 'Industrial land', year: 'city layers', src: 'zoning' },
+    { id: 'mic_acres_in_city', label: 'Manufacturing/Industrial Center area', unit: 'acres', fmt: 'int', group: 'Industrial land', year: 'PSRC', src: 'psrc' },
+    // Operating cost
+    { id: 'qcew_warehousing_avg_pay', label: 'Warehousing and storage average annual pay (county)', unit: 'US dollars', fmt: 'usd', group: 'Operating cost (county level)', year: '2024', src: 'qcew', good: 'low' },
+    { id: 'qcew_transwh_avg_pay', label: 'Transportation and warehousing average annual pay (county)', unit: 'US dollars', fmt: 'usd', group: 'Operating cost (county level)', year: '2024', src: 'qcew', good: 'low' }
+  ];
+  const METRIC_BY_ID = Object.fromEntries(METRICS.map(m => [m.id, m]));
+
+  // Columns of city_indicators.csv that are text (everything else is numeric)
+  const TEXT_COLUMNS = ['geoid', 'city', 'name', 'counties', 'primary_county_fips', 'primary_county', 'mic_names', 'zoning_source'];
+
+  // Metrics shown in the side-by-side comparison table, in sections
+  const COMPARE_SECTIONS = [
+    { title: 'Market and demand', ids: ['pop_est_2025', 'pop_growth_pct_2020_2025', 'pop_density_per_sqmi', 'households', 'median_hh_income', 'ec_retail_sales_per_capita'] },
+    { title: 'Labor (residents)', ids: ['working_age_pop', 'working_age_share_pct', 'labor_force_participation_pct', 'unemployment_rate_pct', 'mean_commute_min'] },
+    { title: 'Workplace jobs (LODES 2024)', ids: ['wac_jobs_2024', 'wac_transwh_jobs_2024', 'wac_wholesale_jobs_2024', 'wac_mfg_jobs_2024', 'wac_logistics_share_pct', 'wac_lq_logistics', 'wac_jobs_per_sqmi', 'wac_transwh_growth_pct_2014_2024'] },
+    { title: 'Business activity (Economic Census 2022)', ids: ['ec_transwh_sales_k', 'ec_transwh_sales_per_capita', 'ec_retail_sales_k', 'ec_wholesale_sales_k'] },
+    { title: 'Freight access', ids: ['truck_mi_t1t2', 'truck_t1t2_mi_per_sqmi', 'truck_t1t2_share_pct', 'rail_mi_total', 'fac_total_count', 'dist_nearest_port_km'] },
+    { title: 'Industrial land', ids: ['zoning_ind_acres', 'zoning_ind_share_pct', 'mic_acres_in_city'] },
+    { title: 'Operating cost (county level)', ids: ['qcew_warehousing_avg_pay'] }
+  ];
+  // Indicators for the grouped bar chart (indexed to the 15-city median)
+  const GROUPED_METRICS = ['pop_est_2025', 'median_hh_income', 'wac_transwh_jobs_2024', 'wac_lq_logistics', 'truck_t1t2_mi_per_sqmi', 'ec_transwh_sales_per_capita'];
+
+  /* ---------- Site selection model ----------
+     Each factor is built from sub-indicators. dir +1 = higher is better, -1 = lower is better.
+     log = values are log10-transformed before min-max scaling (for size-type counts). */
+  const FACTORS = [
+    { id: 'transport', label: 'Transportation accessibility', color: '#234C69',
+      subs: [
+        { id: 'truck_t1t2_mi_per_sqmi', label: 'T-1/T-2 corridor miles per sq mi', dir: 1, w: 1 },
+        { id: 'dist_nearest_facility_km', label: 'straight-line distance to nearest freight facility', dir: -1, w: 1 },
+        { id: 'dist_nearest_port_km', label: 'straight-line distance to nearest port', dir: -1, w: 1 }
+      ] },
+    { id: 'demand', label: 'Market demand', color: '#327B85',
+      subs: [
+        { id: 'pop_est_2025', label: 'population', dir: 1, log: true, w: 1 },
+        { id: 'median_hh_income', label: 'median household income', dir: 1, w: 1 }
+      ] },
+    { id: 'land', label: 'Industrial land', color: '#D1A054',
+      subs: [ { id: 'zoning_ind_acres', label: 'industrial-zoned acres', dir: 1, log: true, w: 1 } ] },
+    { id: 'labor', label: 'Labor availability', color: '#7DB0B8',
+      subs: [
+        { id: 'working_age_pop', label: 'working-age population', dir: 1, log: true, w: 1 },
+        { id: 'unemployment_rate_pct', label: 'unemployment rate (labor slack)', dir: 1, w: 1 }
+      ] },
+    { id: 'cost', label: 'Operating cost', color: '#B45353',
+      subs: [ { id: 'qcew_warehousing_avg_pay', label: 'county warehousing average pay (labor-cost proxy only)', dir: -1, w: 1 } ] }
+  ];
+  const PRESETS = [
+    { id: 'balanced', label: 'Balanced distribution', weights: { transport: 35, demand: 25, land: 20, labor: 10, cost: 10 },
+      note: 'Default weights: transportation 35, demand 25, industrial land 20, labor 10, cost 10.' },
+    { id: 'ecommerce', label: 'E-commerce fulfillment', weights: { transport: 25, demand: 40, land: 15, labor: 15, cost: 5 },
+      note: 'Puts most weight on customer proximity (population and income) and on a large labor pool.' },
+    { id: 'importexport', label: 'Import and export logistics', weights: { transport: 50, demand: 10, land: 25, labor: 5, cost: 10 }, portHeavy: true,
+      note: 'Emphasizes freight access and industrial land; within transportation, the straight-line distance to a port counts double.' },
+    { id: 'cost', label: 'Cost-efficient distribution', weights: { transport: 25, demand: 15, land: 25, labor: 10, cost: 25 },
+      note: 'Gives operating cost 25 percent. Only a county wage proxy is available, so cost differences are by county.' }
+  ];
+  // Items that no public source provided; listed on the site selection page as unavailable
+  const UNAVAILABLE_INPUTS = [
+    'Industrial and warehouse lease rates or land prices',
+    'Verified warehouse and distribution-center inventory',
+    'Parcel vacancy and site availability',
+    'Road-network routing and truck travel times (only straight-line distances are used)',
+    'Zoning layers for Bellevue, Federal Way, Des Moines, Fife and Lakewood (no official city layer found)'
+  ];
+
+  /* ---------- Number formats ---------- */
+  const FORMATS = {
+    int:  v => d3.format(',.0f')(v),
+    dec1: v => d3.format(',.1f')(v),
+    dec2: v => d3.format(',.2f')(v),
+    pct1: v => d3.format(',.1f')(v) + '%',
+    km1:  v => d3.format(',.1f')(v) + ' km',
+    usd:  v => '$' + d3.format(',.0f')(v),
+    usdK: v => formatMoney(v * 1000)
+  };
+  function formatMoney(dollars) {
+    const abs = Math.abs(dollars);
+    if (abs >= 1e9) return '$' + d3.format(',.2f')(dollars / 1e9) + ' B';
+    if (abs >= 1e6) return '$' + d3.format(',.1f')(dollars / 1e6) + ' M';
+    return '$' + d3.format(',.0f')(dollars);
+  }
+  function formatValue(metric, value) {
+    if (value === null || value === undefined || Number.isNaN(value)) return 'n/a';
+    return FORMATS[metric.fmt](value);
+  }
+  function formatWithMoe(metric, row) {
+    const text = formatValue(metric, row[metric.id]);
+    if (!metric.moe || text === 'n/a' || row[metric.moe] === null) return text;
+    return text + ' (±' + FORMATS[metric.fmt](row[metric.moe]) + ')';
+  }
+  function escapeHtml(text) {
+    return String(text).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+  }
+  </script>
+
+  <script>
+  /* ====================================================================
+     4. APPLICATION STATE AND DATA LOADING
+     ==================================================================== */
+
+  const state = {
+    page: 'overview',
+    indicator: 'wac_transwh_jobs_2024',    // indicator drawn on the overview map
+    selected: null,                         // GEOID of the selected city
+    hovered: null,                          // GEOID under the pointer (map or chart)
+    compare: ['5363000', '5370000', '5335415'],   // Seattle, Tacoma, Kent
+    compareMax: 5,
+    rankMetric: 'wac_lq_logistics',
+    rankSort: { key: 'value', dir: 'desc' },
+    truckView: 'class',                     // 'class' or 'traffic'
+    classOn: Object.fromEntries(FGTS_CLASSES.map(c => [c.id, true])),
+    facilityOn: Object.fromEntries(FACILITY_TYPES.map(t => [t.id, true])),
+    layers: Object.assign({}, PAGE_LAYERS.overview),
+    preset: 'balanced',
+    weights: Object.assign({}, PRESETS[0].weights)
+  };
+
+  const DB = {};       // loaded datasets
+
+  // Convert CSV strings to numbers; empty cells become null (a missing value is never turned into zero)
+  function toNumericRows(rows, textColumns) {
+    return rows.map(row => {
+      const out = {};
+      for (const key of Object.keys(row)) {
+        const raw = row[key];
+        if (textColumns.includes(key)) out[key] = raw === '' ? null : raw;
+        else out[key] = raw === '' || raw === undefined ? null : Number(raw);
+      }
+      return out;
+    });
+  }
+
+  async function loadAllData() {
+    const loadJson = url => d3.json(url);
+    const [cities, indicators, coverage, dictionary, truck, economic, rail, facilities, centers, zoning, wages, cargoAnnual, cargoMonthly, summary] = await Promise.all([
+      loadJson(FILES.cities), d3.csv(FILES.indicators), d3.csv(FILES.coverage), d3.csv(FILES.dictionary),
+      loadJson(FILES.truck), loadJson(FILES.economic), loadJson(FILES.rail), loadJson(FILES.facilities), loadJson(FILES.centers), loadJson(FILES.zoning),
+      d3.csv(FILES.wages), d3.csv(FILES.cargoAnnual), d3.csv(FILES.cargoMonthly), loadJson(FILES.summary)
+    ]);
+    DB.citiesGeo = cities;
+    DB.rows = toNumericRows(indicators, TEXT_COLUMNS);
+    DB.byId = Object.fromEntries(DB.rows.map(r => [r.geoid, r]));
+    DB.coverage = coverage;
+    DB.dictionary = dictionary;
+    DB.dictById = Object.fromEntries(dictionary.map(d => [d.indicator_id, d]));
+    DB.truck = truck; DB.economic = economic; DB.rail = rail; DB.facilities = facilities; DB.centers = centers; DB.zoning = zoning;
+    DB.wages = wages;
+    DB.cargoAnnual = cargoAnnual.map(r => ({ year: +r.year, months: +r.months_reported, teus: +r.total_teus, complete: r.complete_year === 'True' }));
+    DB.cargoMonthly = cargoMonthly.map(r => ({ year: +r.year, month: +r.month, category: r.category, teus: +r.teus }));
+    DB.summary = summary;
+    validateJoin();
+  }
+
+  // The GeoJSON and the table are joined on the GEOID; stop with a clear message if they ever disagree
+  function validateJoin() {
+    const geoIds = DB.citiesGeo.features.map(f => f.properties.geoid);
+    const missingInTable = geoIds.filter(id => !DB.byId[id]);
+    const missingInMap = DB.rows.filter(r => !geoIds.includes(r.geoid));
+    if (missingInTable.length || missingInMap.length) throw new Error('GEOID mismatch between cities.geojson and city_indicators.csv');
+    DB.geoids = geoIds;
+    DB.nameById = Object.fromEntries(DB.rows.map(r => [r.geoid, r.city]));
+  }
+
+  /* ---------- Small statistics helpers ---------- */
+  const isNum = v => typeof v === 'number' && Number.isFinite(v);
+  function metricValues(id) { return DB.rows.map(r => r[id]).filter(isNum); }
+  function sumMetric(id) { const v = metricValues(id); return { total: d3.sum(v), n: v.length }; }
+  // Rank 1 = largest value. Cities without a value get null.
+  function rankOf(id, geoid) {
+    const row = DB.byId[geoid];
+    if (!isNum(row[id])) return null;
+    return DB.rows.filter(r => isNum(r[id]) && r[id] > row[id]).length + 1;
+  }
+  function sortedRows(id, direction = 'desc') {
+    const have = DB.rows.filter(r => isNum(r[id]));
+    return have.sort((a, b) => direction === 'desc' ? b[id] - a[id] : a[id] - b[id]);
+  }
+  function quantileBreaks(values, classes) {
+    const sorted = values.slice().sort(d3.ascending);
+    const breaks = [];
+    for (let i = 1; i < classes; i++) breaks.push(d3.quantile(sorted, i / classes));
+    // keep only strictly increasing break values so the map expression stays valid
+    return breaks.filter((b, i) => i === 0 || b > breaks[i - 1]);
+  }
+  function cityName(geoid) { return DB.nameById[geoid] || geoid; }
+  </script>
+
+  <script>
+  /* ====================================================================
+     5. MAP (Mapbox GL JS)
+     ==================================================================== */
+
+  let map = null;
+  let mapLoaded = false;
+  let activePopup = null;
+  let cityStyle = { mode: 'neutral' };       // what the city fill currently shows (also drives the legend)
+  const selectionListeners = [];             // functions called when the selected or hovered city changes
+
+  /* ---------- Map setup ---------- */
+  function studyBounds() {
+    const bounds = new mapboxgl.LngLatBounds();
+    for (const f of DB.citiesGeo.features) {
+      const rings = f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates;
+      for (const poly of rings) for (const pt of poly[0]) bounds.extend(pt);
+    }
+    return bounds;
+  }
+
+  function initMap() {
+    if (!window.mapboxgl || !MAPBOX_TOKEN || MAPBOX_TOKEN.indexOf('pk.') !== 0) {
+      showMapError('A Mapbox public access token (pk.) is needed. Add it to MAPBOX_TOKEN near the top of the script in index.html.');
+      return;
+    }
+    mapboxgl.accessToken = MAPBOX_TOKEN;
+    map = new mapboxgl.Map({
+      container: 'map',
+      style: 'mapbox://styles/mapbox/light-v11',      // light, low-contrast basemap
+      bounds: studyBounds(),
+      fitBoundsOptions: { padding: 30 },
+      attributionControl: false,
+      dragRotate: false,
+      pitchWithRotate: false,
+      minZoom: 6
+    });
+    map.touchZoomRotate.disableRotation();
+    map.addControl(new mapboxgl.AttributionControl({ compact: true, customAttribution: 'Data: U.S. Census Bureau, WSDOT, PSRC, NWSA, BLS' }), 'bottom-right');
+    map.addControl(new mapboxgl.NavigationControl({ showCompass: false }), 'top-right');
+    map.addControl(new mapboxgl.ScaleControl({ unit: 'imperial' }), 'bottom-right');
+    map.on('load', onMapLoad);
+    map.on('error', e => { if (e && e.error && /access token|401|403/i.test(e.error.message || '')) showMapError('Mapbox rejected the access token. Check MAPBOX_TOKEN.'); });
+  }
+
+  function showMapError(message) {
+    const wrap = document.getElementById('map-wrap');
+    const box = document.createElement('div');
+    box.className = 'map-error';
+    box.textContent = message;
+    wrap.appendChild(box);
+  }
+
+  function onMapLoad() {
+    // Calm the basemap: remove point-of-interest and transit labels that compete with the freight layers
+    for (const id of ['poi-label', 'transit-label', 'natural-point-label']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', 'none');
+
+    addFacilityIcons();
+    addSourcesAndLayers();
+    mapLoaded = true;
+    attachMapEvents();
+    applyPageToMap();
+  }
+
+  /* ---------- Sources and layers ---------- */
+  function addSourcesAndLayers() {
+    const firstSymbol = (map.getStyle().layers.find(l => l.type === 'symbol') || {}).id;   // keep basemap labels on top of our fills and lines
+    const geo = data => ({ type: 'geojson', data, tolerance: 0.8 });
+
+    map.addSource('cities', { type: 'geojson', data: DB.citiesGeo, promoteId: 'geoid' });
+    map.addSource('zoning', geo(DB.zoning));
+    map.addSource('centers', geo(DB.centers));
+    map.addSource('economic', geo(DB.economic));
+    map.addSource('truck', geo(DB.truck));
+    map.addSource('rail', geo(DB.rail));
+    map.addSource('facilities', { type: 'geojson', data: DB.facilities });
+
+    // City polygons: fill is rewritten by setCityStyle()
+    map.addLayer({ id: 'cities-fill', type: 'fill', source: 'cities', paint: { 'fill-color': COLOR.noData, 'fill-opacity': 0.72 } }, firstSymbol);
+    map.addLayer({
+      id: 'zoning-fill', type: 'fill', source: 'zoning', layout: { visibility: 'none' },
+      paint: { 'fill-color': ['match', ['get', 'normalized_class'], 'Industrial', '#4D6379', '#9CB0C2'], 'fill-opacity': 0.5 }
+    }, firstSymbol);
+    map.addLayer({ id: 'centers-fill', type: 'fill', source: 'centers', layout: { visibility: 'none' }, paint: { 'fill-color': COLOR.secondary, 'fill-opacity': 0.12 } }, firstSymbol);
+    map.addLayer({ id: 'centers-line', type: 'line', source: 'centers', layout: { visibility: 'none' }, paint: { 'line-color': COLOR.secondary, 'line-width': 1.4, 'line-dasharray': [3, 2] } }, firstSymbol);
+    map.addLayer({ id: 'cities-line', type: 'line', source: 'cities', paint: { 'line-color': '#5D7488', 'line-width': ['interpolate', ['linear'], ['zoom'], 7, 0.6, 12, 1.4], 'line-opacity': 0.9 } }, firstSymbol);
+
+    // Freight economic corridors: a soft accent halo under the truck lines
+    const econMain = ['in', ['get', 'corridor_type'], ['literal', ['T-1 freight corridors', 'T-2 freight corridors']]];
+    map.addLayer({ id: 'economic-main', type: 'line', source: 'economic', filter: econMain, layout: { visibility: 'none', 'line-cap': 'round' },
+      paint: { 'line-color': COLOR.freight, 'line-opacity': 0.4, 'line-width': ['interpolate', ['linear'], ['zoom'], 7, 3, 12, 9] } }, firstSymbol);
+    map.addLayer({ id: 'economic-other', type: 'line', source: 'economic', filter: ['!', econMain], layout: { visibility: 'none' },
+      paint: { 'line-color': COLOR.freight, 'line-opacity': 0.55, 'line-dasharray': [2, 1.5], 'line-width': ['interpolate', ['linear'], ['zoom'], 7, 1.2, 12, 3.5] } }, firstSymbol);
+
+    // Truck corridors by FGTS class, drawn from the lowest class up so major corridors sit on top
+    map.addLayer({
+      id: 'truck-casing', type: 'line', source: 'truck', minzoom: 9.6,
+      filter: ['in', ['get', 'fgts_class'], ['literal', ['T-3', 'T-4', 'T-5']]],
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': 'rgba(154,104,31,0.30)', 'line-width': ['interpolate', ['linear'], ['zoom'], 9.6, 1.6, 13, 4, 16, 7] }
+    }, firstSymbol);
+    for (const cls of FGTS_CLASSES.slice().reverse()) {
+      const [w0, w1, w2] = cls.widths;
+      const paint = {
+        'line-color': cls.color,
+        'line-width': ['interpolate', ['exponential', 1.5], ['zoom'], 7, w0, 10, w1, 14, w2],
+        'line-opacity': ['interpolate', ['linear'], ['zoom'], 7, 0.85, 11, 1]
+      };
+      if (cls.dashed) paint['line-dasharray'] = [2, 1.5];
+      map.addLayer({
+        id: 'truck-' + cls.id, type: 'line', source: 'truck', minzoom: cls.minzoom,
+        filter: ['==', ['get', 'fgts_class'], cls.id], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint
+      }, firstSymbol);
+    }
+    // Truck traffic view: color and width follow average daily truck traffic
+    const aadt = ['coalesce', ['get', 'truck_aadt'], -1];
+    const trafficColor = ['step', aadt, '#CBD3DB'];
+    for (const step of TRAFFIC_STEPS) trafficColor.push(step.min, step.color);
+    const widthAt = (low, high) => ['case', ['<', aadt, 0], low * 0.8, ['interpolate', ['linear'], aadt, 0, low, 16000, high]];
+    map.addLayer({
+      id: 'truck-traffic', type: 'line', source: 'truck', layout: { visibility: 'none', 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': trafficColor, 'line-opacity': 0.95, 'line-width': ['interpolate', ['linear'], ['zoom'], 7, widthAt(0.6, 4), 12, widthAt(1.4, 10)] }
+    }, firstSymbol);
+
+    // Rail: grey line with a white dashed center, the usual railway symbol
+    map.addLayer({ id: 'rail-base', type: 'line', source: 'rail', layout: { visibility: 'none' }, paint: { 'line-color': '#6B7B8B', 'line-width': ['interpolate', ['linear'], ['zoom'], 7, 1.6, 12, 3.6] } }, firstSymbol);
+    map.addLayer({ id: 'rail-dash', type: 'line', source: 'rail', layout: { visibility: 'none' }, paint: { 'line-color': '#FFFFFF', 'line-dasharray': [2, 2.5], 'line-width': ['interpolate', ['linear'], ['zoom'], 7, 0.7, 12, 1.5] } }, firstSymbol);
+
+    // Selected and hovered city outlines
+    map.addLayer({ id: 'cities-hover', type: 'line', source: 'cities', filter: ['==', ['get', 'geoid'], ''], paint: { 'line-color': COLOR.nav, 'line-width': 2 } });
+    map.addLayer({ id: 'cities-selected', type: 'line', source: 'cities', filter: ['==', ['get', 'geoid'], ''], paint: { 'line-color': COLOR.nav, 'line-width': 3.2 } });
+
+    // Freight facilities with distinct symbols
+    map.addLayer({
+      id: 'facilities', type: 'symbol', source: 'facilities',
+      layout: {
+        'icon-image': ['match', ['get', 'facility_type'], 'Port', 'icon-port', 'Rail', 'icon-rail', 'Cargo Airport', 'icon-airport', 'icon-port'],
+        'icon-size': ['interpolate', ['linear'], ['zoom'], 7, 0.55, 12, 0.85],
+        'icon-allow-overlap': true,
+        'text-field': ['step', ['zoom'], '', 10, ['get', 'name']],
+        'text-size': 10.5, 'text-offset': [0, 1.5], 'text-anchor': 'top', 'text-optional': true, 'text-max-width': 9,
+        'text-font': ['DIN Pro Medium', 'Arial Unicode MS Regular']
+      },
+      paint: { 'text-color': COLOR.text, 'text-halo-color': '#FFFFFF', 'text-halo-width': 1.4 }
+    });
+    // City names (limited overlap: Mapbox drops colliding labels)
+    map.addLayer({
+      id: 'cities-labels', type: 'symbol', source: 'cities',
+      layout: {
+        'text-field': ['get', 'city'], 'text-font': ['DIN Pro Bold', 'Arial Unicode MS Bold'],
+        'text-size': ['interpolate', ['linear'], ['zoom'], 7, 10, 12, 14], 'text-allow-overlap': false, 'text-padding': 6, 'text-max-width': 7
+      },
+      paint: { 'text-color': COLOR.nav, 'text-halo-color': 'rgba(255,255,255,0.9)', 'text-halo-width': 1.6 }
+    });
+  }
+
+  /* ---------- Facility symbols drawn on a canvas ---------- */
+  function addFacilityIcons() {
+    const size = 44;
+    const makeIcon = draw => {
+      const canvas = document.createElement('canvas');
+      canvas.width = size; canvas.height = size;
+      const g = canvas.getContext('2d');
+      g.lineJoin = 'round'; g.lineCap = 'round';
+      draw(g);
+      return g.getImageData(0, 0, size, size);
+    };
+    const white = '#FFFFFF';
+    // Port: navy rounded square with an anchor
+    map.addImage('icon-port', makeIcon(g => {
+      g.fillStyle = '#234C69'; g.strokeStyle = white; g.lineWidth = 3;
+      g.beginPath(); g.roundRect(4, 4, 36, 36, 7); g.fill(); g.stroke();
+      g.strokeStyle = white; g.lineWidth = 2.6;
+      g.beginPath(); g.arc(22, 12.5, 3.2, 0, Math.PI * 2); g.stroke();
+      g.beginPath(); g.moveTo(22, 16); g.lineTo(22, 33); g.moveTo(16.5, 20.5); g.lineTo(27.5, 20.5); g.stroke();
+      g.beginPath(); g.arc(22, 23.5, 10, 0.2 * Math.PI, 0.8 * Math.PI); g.stroke();
+    }), { pixelRatio: 2 });
+    // Rail terminal: brown diamond with two rails and ties
+    map.addImage('icon-rail', makeIcon(g => {
+      g.fillStyle = '#9A681F'; g.strokeStyle = white; g.lineWidth = 3;
+      g.beginPath(); g.moveTo(22, 2.5); g.lineTo(41.5, 22); g.lineTo(22, 41.5); g.lineTo(2.5, 22); g.closePath(); g.fill(); g.stroke();
+      g.strokeStyle = white; g.lineWidth = 2.4;
+      g.beginPath(); g.moveTo(15, 14); g.lineTo(15, 31); g.moveTo(29, 14); g.lineTo(29, 31); g.stroke();
+      g.lineWidth = 2;
+      g.beginPath(); g.moveTo(13, 18); g.lineTo(31, 18); g.moveTo(13, 23); g.lineTo(31, 23); g.moveTo(13, 28); g.lineTo(31, 28); g.stroke();
+    }), { pixelRatio: 2 });
+    // Cargo airport: teal circle with an aircraft
+    map.addImage('icon-airport', makeIcon(g => {
+      g.fillStyle = '#327B85'; g.strokeStyle = white; g.lineWidth = 3;
+      g.beginPath(); g.arc(22, 22, 19, 0, Math.PI * 2); g.fill(); g.stroke();
+      g.fillStyle = white;
+      g.beginPath();
+      [[22, 8], [24.4, 15.5], [35, 23], [35, 26], [24.4, 22.8], [24, 29.5], [27.5, 32.5], [27.5, 34.5], [22, 33], [16.5, 34.5], [16.5, 32.5], [20, 29.5], [19.6, 22.8], [9, 26], [9, 23], [19.6, 15.5]]
+        .forEach((p, i) => i === 0 ? g.moveTo(p[0], p[1]) : g.lineTo(p[0], p[1]));
+      g.closePath(); g.fill();
+    }), { pixelRatio: 2 });
+  }
+
+  /* ---------- Map content follows the page and the user's choices ---------- */
+  function setVisibility(id, visible) { if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', visible ? 'visible' : 'none'); }
+
+  function refreshMapLayers() {
+    if (!mapLoaded) return;
+    const L = state.layers;
+    const classView = state.truckView === 'class';
+    setVisibility('cities-fill', L.cities);
+    setVisibility('cities-line', L.cities);
+    setVisibility('cities-labels', L.labels);
+    setVisibility('zoning-fill', L.zoning);
+    setVisibility('centers-fill', L.centers);
+    setVisibility('centers-line', L.centers);
+    setVisibility('economic-main', L.economic);
+    setVisibility('economic-other', L.economic);
+    setVisibility('truck-casing', L.truck && classView && (state.classOn['T-3'] || state.classOn['T-4'] || state.classOn['T-5']));
+    for (const cls of FGTS_CLASSES) setVisibility('truck-' + cls.id, L.truck && classView && state.classOn[cls.id]);
+    setVisibility('truck-traffic', L.truck && !classView);
+    setVisibility('rail-base', L.rail);
+    setVisibility('rail-dash', L.rail);
+    setVisibility('facilities', L.facilities);
+    const types = FACILITY_TYPES.filter(t => state.facilityOn[t.id]).map(t => t.id);
+    map.setFilter('facilities', ['in', ['get', 'facility_type'], ['literal', types]]);
+    renderLayerPanel();
+    renderLegend();
+  }
+
+  // Paint the city polygons for one of three modes: neutral grey, an indicator, or the suitability score
+  function setCityStyle(style) {
+    cityStyle = style;
+    if (!mapLoaded) return;
+    const features = DB.citiesGeo.features.map(f => {
+      const id = f.properties.geoid;
+      const props = { geoid: id, city: f.properties.city };
+      if (style.mode === 'indicator') { const v = DB.byId[id][style.metric]; if (isNum(v)) props.v = v; }
+      if (style.mode === 'score') {
+        if (style.partial.has(id)) props.partial = true;
+        else if (style.scores.has(id)) props.v = style.scores.get(id);
+      }
+      return { type: 'Feature', geometry: f.geometry, properties: props };
+    });
+    map.getSource('cities').setData({ type: 'FeatureCollection', features });
+
+    let fill;
+    if (style.mode === 'neutral') fill = '#E9EEF2';
+    else {
+      if (style.mode === 'indicator') {
+        style.breaks = quantileBreaks(metricValues(style.metric), RAMP.length);
+      } else style.breaks = [20, 40, 60, 80];
+      const step = ['step', ['get', 'v'], RAMP[0]];
+      style.breaks.forEach((b, i) => step.push(b, RAMP[i + 1]));
+      fill = ['case', ['==', ['get', 'partial'], true], '#CFD7DF', ['has', 'v'], step, COLOR.noData];
+    }
+    map.setPaintProperty('cities-fill', 'fill-color', fill);
+    map.setPaintProperty('cities-fill', 'fill-opacity', style.mode === 'neutral' ? 0.55 : 0.78);
+    renderLegend();
+  }
+
+  // Apply the defaults of the visible page to the map
+  function applyPageToMap() {
+    if (!mapLoaded) return;
+    if (state.page === 'overview') setCityStyle({ mode: 'indicator', metric: state.indicator });
+    else if (state.page === 'freight') setCityStyle({ mode: 'neutral' });
+    else if (state.page === 'site') updateSiteMap();
+    refreshMapLayers();
+    refreshCityHighlight();
+  }
+
+  function mountMapIn(slotId) {
+    const slot = document.getElementById(slotId);
+    slot.appendChild(document.getElementById('map-wrap'));
+    if (map) { map.resize(); }
+  }
+
+  /* ---------- Highlighting ---------- */
+  function refreshCityHighlight() {
+    if (mapLoaded) {
+      map.setFilter('cities-selected', ['==', ['get', 'geoid'], state.selected || '']);
+      map.setFilter('cities-hover', ['==', ['get', 'geoid'], state.hovered || '']);
+    }
+    document.querySelectorAll('[data-geoid]').forEach(el => {
+      const id = el.getAttribute('data-geoid');
+      el.classList.toggle('is-selected', id === state.selected);
+      el.classList.toggle('is-hover', id === state.hovered && id !== state.selected);
+    });
+  }
+  function setHover(geoid) {
+    if (state.hovered === geoid) return;
+    state.hovered = geoid;
+    refreshCityHighlight();
+  }
+  function selectCity(geoid, options = {}) {
+    state.selected = geoid;
+    refreshCityHighlight();
+    if (geoid && options.fly && mapLoaded) {
+      const f = DB.citiesGeo.features.find(x => x.properties.geoid === geoid);
+      const b = new mapboxgl.LngLatBounds();
+      (f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates).forEach(poly => poly[0].forEach(pt => b.extend(pt)));
+      map.fitBounds(b, { padding: 70, maxZoom: 12.2, duration: 700 });
+    }
+    selectionListeners.forEach(fn => fn(geoid));
+  }
+
+  /* ---------- Pop-ups ---------- */
+  function popupRows(pairs) {
+    return '<table class="popup-table">' + pairs.filter(Boolean).map(p => '<tr><td>' + escapeHtml(p[0]) + '</td><td>' + p[1] + '</td></tr>').join('') + '</table>';
+  }
+  function metricRow(row, id, label) {
+    const m = METRIC_BY_ID[id];
+    return [label || m.label.replace(/ \(.*\)$/, '') + ' (' + m.year + ')', escapeHtml(formatWithMoe(m, row))];
+  }
+  function cityPopupHtml(geoid) {
+    const row = DB.byId[geoid];
+    const pairs = [
+      metricRow(row, 'pop_est_2025', 'Population (2025 est.)'),
+      metricRow(row, 'median_hh_income', 'Median household income (ACS 2020-24)'),
+      metricRow(row, 'wac_transwh_jobs_2024', 'Transport & warehousing jobs (2024)'),
+      metricRow(row, 'wac_lq_logistics', 'Logistics location quotient (2024)'),
+      metricRow(row, 'ec_transwh_sales_k', 'Transport & warehousing revenue (2022)'),
+      metricRow(row, 'truck_mi_t1t2', 'T-1/T-2 corridor miles (2025)'),
+      metricRow(row, 'zoning_ind_acres', 'Industrial-zoned acres')
+    ];
+    if (cityStyle.mode === 'indicator' && !['pop_est_2025', 'median_hh_income', 'wac_transwh_jobs_2024', 'wac_lq_logistics', 'ec_transwh_sales_k', 'truck_mi_t1t2', 'zoning_ind_acres'].includes(cityStyle.metric)) {
+      pairs.unshift(['<strong>' + escapeHtml(METRIC_BY_ID[cityStyle.metric].label) + '</strong>', '<strong>' + escapeHtml(formatWithMoe(METRIC_BY_ID[cityStyle.metric], row)) + '</strong>']);
+    }
+    return '<h4>' + escapeHtml(row.city) + '</h4><div class="popup-sub">' + escapeHtml(row.counties.replace(';', ' and ')) + ' County &middot; GEOID ' + row.geoid + '</div>' +
+      popupRows(pairs) + '<div class="popup-src">Sources: ' + SRC.census + '; ' + SRC.acs + '; ' + SRC.lodes + '; ' + SRC.ec + '; ' + SRC.wsdot + '. Workplace jobs are by job location, not residence.</div>';
+  }
+  const INTERSTATES = { 5: 'I-5', 90: 'I-90', 405: 'I-405', 705: 'I-705' };
+  function roadLabel(p) {
+    if (p.road_name) return p.road_name + (p.road_number && p.road_number !== 'WSDOT' ? ' (' + p.road_number + ')' : '');
+    if (p.ownership === 'WSDOT' && /^\d{3}/.test(p.route_id || '')) {
+      const n = parseInt(p.route_id.slice(0, 3), 10);
+      return 'State Route ' + n + (INTERSTATES[n] ? ' (' + INTERSTATES[n] + ')' : '');
+    }
+    return p.description || 'Unnamed segment';
+  }
+  function truckPopupHtml(p) {
+    const cls = FGTS_CLASSES.find(c => c.id === p.fgts_class);
+    const year = p.data_year ? (Number(p.data_year) > 2026 ? p.data_year + ' (not a valid year in the source)' : p.data_year) : null;
+    return '<h4>' + escapeHtml(roadLabel(p)) + '</h4><div class="popup-sub">' + escapeHtml(p.description || '') + '</div>' + popupRows([
+      ['FGTS class', '<strong>' + escapeHtml(p.fgts_class) + '</strong>' + (cls ? ' &middot; ' + escapeHtml(cls.note) : '')],
+      ['Estimated truck tonnage', isNum(p.truck_tonnage) ? FORMATS.int(p.truck_tonnage) + ' tons/year' : '<span class="na">not reported</span>'],
+      ['Average daily truck traffic', isNum(p.truck_aadt) ? FORMATS.int(p.truck_aadt) + ' trucks/day' : '<span class="na">not reported</span>'],
+      ['Trucks as share of traffic', isNum(p.truck_percent) ? FORMATS.dec1(p.truck_percent) + '%' : '<span class="na">not reported</span>'],
+      ['Traffic data year', year ? escapeHtml(year) : '<span class="na">not reported</span>'],
+      ['Ownership / county', escapeHtml((p.ownership || 'n/a') + ' / ' + (p.county || 'n/a'))]
+    ]) + '<div class="popup-src">Source: ' + SRC.wsdot + '. Tonnage and traffic are per-segment estimates and are not added up to a city total.</div>';
+  }
+  function economicPopupHtml(p) {
+    return '<h4>' + escapeHtml(p.corridor_type || 'Economic corridor segment') + '</h4><div class="popup-sub">' + escapeHtml(p.description || (p.road_name || '')) + '</div>' + popupRows([
+      ['FGTS class', escapeHtml(p.fgts_class || 'n/a')], ['County', escapeHtml(p.county || 'n/a')], ['City (source)', escapeHtml(p.city || 'n/a')]
+    ]) + '<div class="popup-src">Source: ' + SRC.wsdotEcon + '.</div>';
+  }
+  function railPopupHtml(p) {
+    return '<h4>' + escapeHtml(p.name || 'Rail corridor') + '</h4><div class="popup-sub">' + escapeHtml(p.segment || '') + '</div>' + popupRows([
+      ['Owner', escapeHtml(p.owner || 'n/a')], ['Operator', escapeHtml(p.operator || 'n/a')], ['FGTS rail class', escapeHtml(p.fgts_class || 'n/a')], ['Segment length', isNum(p.length_miles) ? FORMATS.dec2(p.length_miles) + ' miles' : 'n/a']
+    ]) + '<div class="popup-src">Source: ' + SRC.wsdot + ' (rail corridors).</div>';
+  }
+  function facilityPopupHtml(p) {
+    const type = FACILITY_TYPES.find(t => t.id === p.facility_type);
+    return '<h4>' + escapeHtml(p.name) + '</h4><div class="popup-sub">' + escapeHtml(type ? type.label : p.facility_type) + '</div>' + popupRows([
+      ['Owner', escapeHtml(p.owner || 'not listed')], ['Address', escapeHtml(p.address || 'not listed')],
+      ['Study city (by location)', escapeHtml(p.study_city || 'outside the 15 city boundaries')], ['City named in source', escapeHtml(p.city_in_source || 'n/a')]
+    ]) + '<div class="popup-src">Source: ' + SRC.wsdotFac + '. Facility names are as published.</div>';
+  }
+  function centerPopupHtml(p) {
+    return '<h4>' + escapeHtml(p.name) + '</h4><div class="popup-sub">Manufacturing/Industrial Center &middot; ' + escapeHtml(p.county) + ' County</div>' + popupRows([
+      ['Designation', escapeHtml(p.category || 'n/a')], ['Acres (as published)', isNum(p.acres_source) ? FORMATS.int(p.acres_source) : 'n/a']
+    ]) + '<div class="popup-src">Source: ' + SRC.psrc + '. A planning designation; it does not show vacancy or suitability.</div>';
+  }
+  function zoningPopupHtml(p) {
+    return '<h4>' + escapeHtml(p.city) + ' zone ' + escapeHtml(p.zone_code) + '</h4><div class="popup-sub">Normalized class: ' + escapeHtml(p.normalized_class) + '</div>' +
+      '<div class="popup-src">Source: ' + SRC.zoning + ' (documentation/zoning_crosswalk.csv). Zoning does not mean land is vacant or suitable.</div>';
+  }
+
+  // Hit-test order: symbols, lines, then polygons
+  const CLICK_LAYERS = [
+    { id: 'facilities', html: p => facilityPopupHtml(p) },
+    { id: 'truck-T-1', html: truckPopupHtml }, { id: 'truck-T-2', html: truckPopupHtml }, { id: 'truck-T-3', html: truckPopupHtml },
+    { id: 'truck-T-4', html: truckPopupHtml }, { id: 'truck-T-5', html: truckPopupHtml }, { id: 'truck-GAP', html: truckPopupHtml }, { id: 'truck-NC', html: truckPopupHtml },
+    { id: 'truck-traffic', html: truckPopupHtml },
+    { id: 'rail-base', html: railPopupHtml },
+    { id: 'economic-main', html: economicPopupHtml }, { id: 'economic-other', html: economicPopupHtml },
+    { id: 'centers-fill', html: centerPopupHtml }, { id: 'zoning-fill', html: zoningPopupHtml }
+  ];
+
+  function attachMapEvents() {
+    map.on('click', e => {
+      const box = [[e.point.x - 5, e.point.y - 5], [e.point.x + 5, e.point.y + 5]];
+      const visibleIds = CLICK_LAYERS.map(l => l.id).filter(id => map.getLayer(id) && map.getLayoutProperty(id, 'visibility') !== 'none');
+      const hits = visibleIds.length ? map.queryRenderedFeatures(box, { layers: visibleIds }) : [];
+      let html = null;
+      if (hits.length) {
+        const order = CLICK_LAYERS.map(l => l.id);
+        hits.sort((a, b) => order.indexOf(a.layer.id) - order.indexOf(b.layer.id));
+        html = CLICK_LAYERS.find(l => l.id === hits[0].layer.id).html(normalizeProps(hits[0].properties));
+      }
+      const cityHit = map.getLayer('cities-fill') && map.getLayoutProperty('cities-fill', 'visibility') !== 'none' ? map.queryRenderedFeatures(e.point, { layers: ['cities-fill'] })[0] : null;
+      if (cityHit && !html) {
+        const id = cityHit.properties.geoid;
+        selectCity(id);
+        html = cityPopupHtml(id);
+      } else if (!html) {
+        selectCity(null);
+        return;
+      } else if (cityHit) {
+        selectCity(cityHit.properties.geoid);
+      }
+      if (activePopup) activePopup.remove();
+      activePopup = new mapboxgl.Popup({ closeButton: true, maxWidth: '310px', offset: 8 }).setLngLat(e.lngLat).setHTML(html).addTo(map);
+    });
+    map.on('mousemove', e => {
+      const visible = map.getLayer('cities-fill') && map.getLayoutProperty('cities-fill', 'visibility') !== 'none';
+      const feature = visible ? map.queryRenderedFeatures(e.point, { layers: ['cities-fill'] })[0] : null;
+      setHover(feature ? feature.properties.geoid : null);
+      const ids = CLICK_LAYERS.map(l => l.id).filter(id => map.getLayer(id) && map.getLayoutProperty(id, 'visibility') !== 'none');
+      const overFeature = ids.length && map.queryRenderedFeatures([[e.point.x - 4, e.point.y - 4], [e.point.x + 4, e.point.y + 4]], { layers: ids }).length > 0;
+      map.getCanvas().style.cursor = (overFeature || feature) ? 'pointer' : '';
+    });
+    map.on('mouseout', () => setHover(null));
+  }
+  // Mapbox returns feature properties as strings after tile processing when they were numbers; restore numbers
+  function normalizeProps(props) {
+    const out = {};
+    for (const k of Object.keys(props)) {
+      const v = props[k];
+      out[k] = (typeof v === 'string' && v !== '' && /^-?\d+(\.\d+)?$/.test(v) && !/^(road_number|route_id|data_year)$/.test(k)) ? Number(v) : v;
+    }
+    return out;
+  }
+
+  /* ---------- Map controls: search, fit, layer panel, legend ---------- */
+  function fitStudyArea() { if (mapLoaded) map.fitBounds(studyBounds(), { padding: 30, duration: 700 }); }
+
+  function setupSearch() {
+    const input = document.getElementById('city-search');
+    const results = document.getElementById('search-results');
+    const show = () => {
+      const q = input.value.trim().toLowerCase();
+      const matches = DB.rows.filter(r => !q || r.city.toLowerCase().includes(q)).sort((a, b) => a.city.localeCompare(b.city)).slice(0, 15);
+      results.innerHTML = matches.map(r => '<button type="button" data-id="' + r.geoid + '">' + escapeHtml(r.city) + ' <span class="muted">' + escapeHtml(r.counties.replace(';', ', ')) + '</span></button>').join('') || '<div class="muted" style="padding:6px 8px">No city found</div>';
+      results.classList.remove('hidden');
+    };
+    const choose = id => { input.value = cityName(id); results.classList.add('hidden'); selectCity(id, { fly: true }); if (state.page === 'site') showSiteDetail(); };
+    input.addEventListener('input', show);
+    input.addEventListener('focus', show);
+    input.addEventListener('keydown', e => {
+      if (e.key === 'Enter') { const first = results.querySelector('button'); if (first) choose(first.dataset.id); }
+      if (e.key === 'Escape') results.classList.add('hidden');
+    });
+    results.addEventListener('mousedown', e => { const b = e.target.closest('button'); if (b) { e.preventDefault(); choose(b.dataset.id); } });
+    input.addEventListener('blur', () => setTimeout(() => results.classList.add('hidden'), 120));
+  }
+
+  function renderLayerPanel() {
+    const body = document.getElementById('layers-body');
+    body.innerHTML = LAYER_GROUPS.map(g =>
+      '<label class="check"><input type="checkbox" data-layer="' + g.id + '"' + (state.layers[g.id] ? ' checked' : '') + '> ' + g.label + '</label>').join('') +
+      '<div class="legend-note">Lower-class truck corridors appear as you zoom in.</div>';
+  }
+
+  function renderLegend() {
+    const body = document.getElementById('legend-body');
+    if (!body) return;
+    const L = state.layers;
+    let html = '';
+    if (L.cities) {
+      if (cityStyle.mode === 'indicator' && cityStyle.breaks) {
+        const m = METRIC_BY_ID[cityStyle.metric];
+        const values = metricValues(cityStyle.metric);
+        const edges = [d3.min(values)].concat(cityStyle.breaks, [d3.max(values)]);
+        html += '<div class="legend-title">' + escapeHtml(m.label) + '</div><div class="muted" style="font-size:10.5px">' + escapeHtml(m.unit) + ', ' + escapeHtml(m.year) + '. Five equal-count classes.</div>';
+        html += '<div class="legend-ramp">' + RAMP.map(c => '<span style="background:' + c + '"></span>').join('') + '</div>';
+        html += '<div class="legend-ticks"><span>' + escapeHtml(formatValue(m, edges[0])) + '</span><span>' + escapeHtml(formatValue(m, edges[edges.length - 1])) + '</span></div>';
+        html += '<div class="legend-item"><span class="swatch box" style="background:' + COLOR.noData + '"></span> No published value</div>';
+      } else if (cityStyle.mode === 'score') {
+        html += '<div class="legend-title">Screening score (0 to 100)</div><div class="legend-ramp">' + RAMP.map(c => '<span style="background:' + c + '"></span>').join('') + '</div><div class="legend-ticks"><span>0</span><span>100</span></div>';
+        html += '<div class="legend-item"><span class="swatch box" style="background:#CFD7DF"></span> Partial data: no full score</div>';
+      } else {
+        html += '<div class="legend-title">City boundaries</div><div class="legend-item"><span class="swatch box" style="background:#E9EEF2"></span> 15 study cities (Census)</div>';
+      }
+    }
+    if (L.truck) {
+      if (state.truckView === 'class') {
+        html += '<div class="legend-title">Truck corridors by FGTS class</div>';
+        html += FGTS_CLASSES.filter(c => state.classOn[c.id]).map(c =>
+          '<div class="legend-item"><span class="swatch" style="background:' + c.color + (c.dashed ? ';opacity:.8' : '') + '"></span> ' + c.label + '</div>').join('');
+        html += '<div class="legend-note">T-1 and T-2 show at regional zoom; T-3 to NC appear when zoomed in.</div>';
+      } else {
+        html += '<div class="legend-title">Average daily truck traffic</div>' + TRAFFIC_STEPS.map(s => '<div class="legend-item"><span class="swatch" style="background:' + s.color + '"></span> ' + s.label + '</div>').join('') +
+          '<div class="legend-item"><span class="swatch" style="background:#CBD3DB"></span> Not reported</div><div class="legend-note">Trucks per day; line width also follows traffic.</div>';
+      }
+    }
+    if (L.rail) html += '<div class="legend-title">Rail</div><div class="legend-item"><span class="swatch" style="background:#6B7B8B;height:5px"></span> FGTS rail corridor</div>';
+    if (L.economic) html += '<div class="legend-title">Freight economic corridors</div><div class="legend-item"><span class="swatch" style="background:' + COLOR.freight + ';height:6px;opacity:.55"></span> T-1/T-2 corridors</div><div class="legend-item"><span class="swatch" style="background:repeating-linear-gradient(90deg,' + COLOR.freight + ' 0 4px,transparent 4px 7px);height:3px"></span> Alternative and connector routes</div>';
+    if (L.facilities) {
+      html += '<div class="legend-title">Freight facilities</div>' + FACILITY_TYPES.filter(t => state.facilityOn[t.id]).map(t => '<div class="legend-item"><span class="legend-icon">' + facilityIconSvg(t.id) + '</span> ' + t.label + '</div>').join('');
+      html += '<div class="legend-item"><span class="legend-icon"><svg width="16" height="16" viewBox="0 0 16 16"><rect x="1.5" y="3.5" width="13" height="10" fill="none" stroke="#9AA5B1" stroke-dasharray="2 1.5"/></svg></span> <span class="muted">Warehouses: no verified data</span></div>';
+    }
+    if (L.centers) html += '<div class="legend-title">Industrial centers (PSRC)</div><div class="legend-item"><span class="swatch box" style="background:rgba(35,76,105,.15);border:1px dashed ' + COLOR.secondary + '"></span> Manufacturing/Industrial Center</div>';
+    if (L.zoning) html += '<div class="legend-title">Industrial zoning</div><div class="legend-item"><span class="swatch box" style="background:#4D6379"></span> Industrial</div><div class="legend-item"><span class="swatch box" style="background:#9CB0C2"></span> Industrial-mixed</div><div class="legend-note">Where a city layer exists; not available for Bellevue, Federal Way, Des Moines, Fife, Lakewood.</div>';
+    body.innerHTML = html || '<div class="muted">No layers on.</div>';
+  }
+  function facilityIconSvg(type) {
+    if (type === 'Port') return '<svg width="16" height="16" viewBox="0 0 16 16"><rect x="1" y="1" width="14" height="14" rx="3" fill="#234C69"/><circle cx="8" cy="4.8" r="1.2" fill="none" stroke="#fff" stroke-width="1"/><path d="M8 6v6M5.5 7.8h5M4.3 9.6a4 4 0 0 0 7.4 0" fill="none" stroke="#fff" stroke-width="1"/></svg>';
+    if (type === 'Rail') return '<svg width="16" height="16" viewBox="0 0 16 16"><path d="M8 .8L15.2 8 8 15.2.8 8z" fill="#9A681F"/><path d="M5.8 5v6M10.2 5v6M5 6.8h6M5 8.6h6M5 10.4h6" stroke="#fff" stroke-width="1" fill="none"/></svg>';
+    return '<svg width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7.2" fill="#327B85"/><path d="M8 2.6l.9 3.2 3.9 2.7v1.1L9 8.6l-.1 2.5 1.3 1.2v.8L8 12.4l-2.2.7v-.8l1.3-1.2-.1-2.5-3.8.9V8.5l3.9-2.7z" fill="#fff"/></svg>';
+  }
+  </script>
+
+  <script>
+  /* ====================================================================
+     6. CHARTS (D3)
+     ==================================================================== */
+
+  const CITY_COLORS = ['#234C69', '#327B85', '#D1A054', '#8FA7BC', '#B45353'];   // colors for compared cities
+  const chartRegistry = [];     // [{el, draw}] charts that must be redrawn when their width changes
+
+  /* ---------- Tooltip ---------- */
+  const tooltip = {
+    el: null,
+    show(html, event) {
+      this.el = this.el || document.getElementById('tip');
+      this.el.innerHTML = html;
+      this.el.classList.remove('hidden');
+      const pad = 12, w = this.el.offsetWidth, h = this.el.offsetHeight;
+      this.el.style.left = Math.min(event.clientX + pad, window.innerWidth - w - 6) + 'px';
+      this.el.style.top = Math.min(event.clientY + pad, window.innerHeight - h - 6) + 'px';
+    },
+    hide() { if (this.el) this.el.classList.add('hidden'); }
+  };
+
+  function registerChart(el, draw) {
+    const existing = chartRegistry.find(c => c.el === el);
+    if (existing) existing.draw = draw; else chartRegistry.push({ el, draw, width: 0 });
+    draw();
+  }
+  let resizeQueued = false;
+  const resizeObserver = new ResizeObserver(() => {
+    if (resizeQueued) return;
+    resizeQueued = true;
+    requestAnimationFrame(() => {                 // redraw outside the observer callback to avoid resize loops
+      resizeQueued = false;
+      for (const c of chartRegistry) {
+        const w = c.el.clientWidth;
+        if (w > 0 && Math.abs(w - c.width) > 4) { c.width = w; c.draw(); }
+      }
+    });
+  });
+  function watchChart(el) { resizeObserver.observe(el); }
+
+  function makeSvg(el, width, height) {
+    d3.select(el).html('');
+    return d3.select(el).append('svg').attr('viewBox', '0 0 ' + width + ' ' + height).attr('width', width).attr('height', height);
+  }
+  // Wire a chart element to the shared selection: hover and click act on the map too
+  function bindCityEvents(selection, geoidOf, tipHtml) {
+    selection
+      .attr('data-geoid', d => geoidOf(d))
+      .style('cursor', 'pointer')
+      .on('mouseenter', (event, d) => { setHover(geoidOf(d)); if (tipHtml) tooltip.show(tipHtml(d), event); })
+      .on('mousemove', (event, d) => { if (tipHtml) tooltip.show(tipHtml(d), event); })
+      .on('mouseleave', () => { setHover(null); tooltip.hide(); })
+      .on('click', (event, d) => { const id = geoidOf(d); selectCity(state.selected === id ? null : id, { fly: true }); if (state.page === 'site') showSiteDetail(); });
+  }
+
+  /* ---------- Horizontal bar chart (rankings) ---------- */
+  function drawBarChart(el, rows, o) {
+    const width = el.clientWidth || 360;
+    const rowH = o.rowHeight || 22, m = { top: 4, right: 70, bottom: 4, left: o.labelWidth || 84 };
+    const height = rows.length * rowH + m.top + m.bottom;
+    const svg = makeSvg(el, width, height);
+    const values = rows.map(o.value).filter(isNum);
+    const x = d3.scaleLinear().domain([0, d3.max(values) || 1]).range([0, Math.max(40, width - m.left - m.right)]);
+    const g = svg.selectAll('g.bar').data(rows).join('g').attr('class', 'bar').attr('transform', (d, i) => 'translate(0,' + (m.top + i * rowH) + ')');
+    g.append('rect').attr('width', width).attr('height', rowH).attr('fill', 'transparent');
+    g.append('text').attr('class', 'lbl').attr('x', m.left - 6).attr('y', rowH / 2 + 4).attr('text-anchor', 'end').attr('font-size', 11.5).text(d => o.label(d));
+    g.append('rect').attr('class', 'fill').attr('x', m.left).attr('y', 3).attr('height', rowH - 6).attr('rx', 1.5)
+      .attr('width', d => isNum(o.value(d)) ? Math.max(1.5, x(o.value(d))) : 0).attr('fill', o.color || COLOR.primary);
+    g.append('text').attr('x', d => m.left + (isNum(o.value(d)) ? Math.max(1.5, x(o.value(d))) : 0) + 5).attr('y', rowH / 2 + 4).attr('font-size', 11)
+      .attr('fill', d => isNum(o.value(d)) ? COLOR.text : COLOR.muted).text(d => isNum(o.value(d)) ? o.format(o.value(d)) : 'n/a');
+    bindCityEvents(g, o.id, o.tip);
+    refreshCityHighlight();
+  }
+
+  /* ---------- Stacked horizontal bars (corridor mileage by class) ---------- */
+  function drawStackedBars(el, rows, keys, o) {
+    const width = el.clientWidth || 360;
+    const rowH = 20, m = { top: 22, right: 46, bottom: 4, left: 84 };
+    const height = rows.length * rowH + m.top + m.bottom;
+    const svg = makeSvg(el, width, height);
+    const totals = rows.map(r => d3.sum(keys, k => r[k.field] || 0));
+    const x = d3.scaleLinear().domain([0, d3.max(totals) || 1]).range([0, Math.max(40, width - m.left - m.right)]);
+    // legend
+    let lx = m.left;
+    keys.forEach(k => {
+      svg.append('rect').attr('x', lx).attr('y', 4).attr('width', 9).attr('height', 9).attr('fill', k.color).attr('stroke', 'rgba(0,0,0,.2)').attr('stroke-width', .5);
+      svg.append('text').attr('x', lx + 12).attr('y', 12).attr('font-size', 10).attr('fill', COLOR.muted).text(k.label);
+      lx += 12 + k.label.length * 6 + 8;
+    });
+    const g = svg.selectAll('g.bar').data(rows).join('g').attr('class', 'bar').attr('transform', (d, i) => 'translate(0,' + (m.top + i * rowH) + ')');
+    g.append('rect').attr('width', width).attr('height', rowH).attr('fill', 'transparent');
+    g.append('text').attr('class', 'lbl').attr('x', m.left - 6).attr('y', rowH / 2 + 4).attr('text-anchor', 'end').attr('font-size', 11.5).text(d => d.city);
+    g.each(function (d) {
+      let acc = 0;
+      const group = d3.select(this);
+      for (const k of keys) {
+        const v = d[k.field] || 0;
+        group.append('rect').attr('class', 'fill').attr('x', m.left + x(acc)).attr('y', 3).attr('height', rowH - 6).attr('width', Math.max(0, x(v))).attr('fill', k.color);
+        acc += v;
+      }
+      group.append('text').attr('x', m.left + x(acc) + 5).attr('y', rowH / 2 + 4).attr('font-size', 11).text(FORMATS.int(acc));
+    });
+    bindCityEvents(g, d => d.geoid, d => '<strong>' + escapeHtml(d.city) + '</strong><br>' + keys.map(k => k.label + ': ' + FORMATS.dec1(d[k.field] || 0) + ' mi').join('<br>'));
+    refreshCityHighlight();
+  }
+
+  /* ---------- Line chart (regional cargo) ---------- */
+  function drawLineChart(el, series, o) {
+    const width = el.clientWidth || 360, height = 190;
+    const m = { top: 22, right: 12, bottom: 24, left: 40 };
+    const svg = makeSvg(el, width, height);
+    const years = series[0].points.map(p => p.x);
+    const x = d3.scalePoint().domain(years).range([m.left, width - m.right]).padding(0.3);
+    const yMax = d3.max(series, s => d3.max(s.points, p => p.y)) * 1.08;
+    const y = d3.scaleLinear().domain([0, yMax]).nice().range([height - m.bottom, m.top]);
+    svg.append('g').attr('class', 'gridline').attr('transform', 'translate(' + m.left + ',0)').call(d3.axisLeft(y).ticks(4).tickSize(-(width - m.left - m.right)).tickFormat(''));
+    svg.append('g').attr('class', 'axis').attr('transform', 'translate(0,' + (height - m.bottom) + ')').call(d3.axisBottom(x).tickValues(years.filter((v, i) => i % 2 === 0 || years.length < 7)).tickSizeOuter(0));
+    svg.append('g').attr('class', 'axis').attr('transform', 'translate(' + m.left + ',0)').call(d3.axisLeft(y).ticks(4).tickFormat(v => d3.format('.1f')(v / 1e6) + 'M').tickSizeOuter(0));
+    let lx = m.left;
+    for (const s of series) {
+      svg.append('path').datum(s.points).attr('fill', 'none').attr('stroke', s.color).attr('stroke-width', 2).attr('d', d3.line().x(p => x(p.x)).y(p => y(p.y)));
+      svg.selectAll('.pt-' + s.key).data(s.points).join('circle').attr('cx', p => x(p.x)).attr('cy', p => y(p.y)).attr('r', 3).attr('fill', s.color)
+        .on('mouseenter', (event, p) => tooltip.show('<strong>' + s.label + '</strong><br>' + p.x + ': ' + FORMATS.int(p.y) + ' TEU', event))
+        .on('mouseleave', () => tooltip.hide());
+      svg.append('line').attr('x1', lx).attr('x2', lx + 14).attr('y1', 9).attr('y2', 9).attr('stroke', s.color).attr('stroke-width', 2);
+      svg.append('text').attr('x', lx + 18).attr('y', 12).attr('font-size', 10).attr('fill', COLOR.muted).text(s.label);
+      lx += 24 + s.label.length * 5.6;
+    }
+  }
+
+  /* ---------- Grouped bars: selected cities against the 15-city median (= 100) ---------- */
+  const SHORT_NAMES = {
+    pop_est_2025: 'Population', median_hh_income: 'Household income', wac_transwh_jobs_2024: 'Transport & warehousing jobs',
+    wac_lq_logistics: 'Logistics concentration (LQ)', truck_t1t2_mi_per_sqmi: 'T-1/T-2 miles per sq mi', ec_transwh_sales_per_capita: 'Transport & warehousing revenue per resident'
+  };
+  function drawGroupedChart(el, geoids, metricIds) {
+    const width = el.clientWidth || 520, height = 270;
+    const m = { top: 24, right: 8, bottom: 62, left: 38 };
+    const svg = makeSvg(el, width, height);
+    const cap = 300;
+    const data = metricIds.map(id => {
+      const median = d3.median(metricValues(id));
+      return { id, label: SHORT_NAMES[id] || METRIC_BY_ID[id].label, bars: geoids.map((gid, i) => {
+        const value = DB.byId[gid][id];
+        return { geoid: gid, value, index: isNum(value) && median ? 100 * value / median : null, color: CITY_COLORS[i % CITY_COLORS.length], metric: id };
+      }) };
+    });
+    const x0 = d3.scaleBand().domain(metricIds).range([m.left, width - m.right]).paddingInner(0.22);
+    const x1 = d3.scaleBand().domain(geoids).range([0, x0.bandwidth()]).padding(0.08);
+    const y = d3.scaleLinear().domain([0, cap]).range([height - m.bottom, m.top]);
+    svg.append('g').attr('class', 'gridline').attr('transform', 'translate(' + m.left + ',0)').call(d3.axisLeft(y).ticks(5).tickSize(-(width - m.left - m.right)).tickFormat(''));
+    svg.append('g').attr('class', 'axis').attr('transform', 'translate(' + m.left + ',0)').call(d3.axisLeft(y).ticks(5).tickSizeOuter(0));
+    svg.append('line').attr('x1', m.left).attr('x2', width - m.right).attr('y1', y(100)).attr('y2', y(100)).attr('stroke', COLOR.nav).attr('stroke-dasharray', '4 3');
+    svg.append('text').attr('x', width - m.right).attr('y', y(100) - 3).attr('text-anchor', 'end').attr('font-size', 10).attr('fill', COLOR.nav).attr('paint-order', 'stroke').attr('stroke', '#fff').attr('stroke-width', 3).text('Median = 100');
+    // legend
+    let lx = m.left;
+    geoids.forEach((gid, i) => {
+      svg.append('rect').attr('x', lx).attr('y', 4).attr('width', 9).attr('height', 9).attr('fill', CITY_COLORS[i % CITY_COLORS.length]);
+      svg.append('text').attr('x', lx + 12).attr('y', 12).attr('font-size', 10.5).text(cityName(gid));
+      lx += 22 + cityName(gid).length * 6;
+    });
+    const groups = svg.selectAll('g.grp').data(data).join('g').attr('class', 'grp').attr('transform', d => 'translate(' + x0(d.id) + ',0)');
+    const bars = groups.selectAll('g.gbar').data(d => d.bars).join('g').attr('class', 'gbar');
+    bars.append('rect').attr('class', 'fill').attr('x', b => x1(b.geoid)).attr('width', x1.bandwidth())
+      .attr('y', b => isNum(b.index) ? y(Math.min(b.index, cap)) : y(0)).attr('height', b => isNum(b.index) ? y(0) - y(Math.min(b.index, cap)) : 0).attr('fill', b => b.color);
+    bars.filter(b => isNum(b.index) && b.index > cap).append('text').attr('x', b => x1(b.geoid) + x1.bandwidth() / 2).attr('y', y(cap) - 3).attr('text-anchor', 'middle').attr('font-size', 9.5).attr('fill', COLOR.risk).text(b => d3.format(',.0f')(b.index));
+    bars.filter(b => !isNum(b.index)).append('text').attr('x', b => x1(b.geoid) + x1.bandwidth() / 2).attr('y', y(0) - 4).attr('text-anchor', 'middle').attr('font-size', 9).attr('fill', COLOR.muted).text('n/a');
+    bindCityEvents(bars, b => b.geoid, b => '<strong>' + escapeHtml(cityName(b.geoid)) + '</strong><br>' + escapeHtml(METRIC_BY_ID[b.metric].label) + '<br>' + escapeHtml(formatValue(METRIC_BY_ID[b.metric], b.value)) + (isNum(b.index) ? ' (index ' + d3.format(',.0f')(b.index) + ')' : ' (not available)'));
+    // metric names under the groups (wrapped)
+    svg.selectAll('text.glabel').data(data).join('text').attr('class', 'glabel').attr('font-size', 10).attr('fill', COLOR.text).attr('text-anchor', 'middle')
+      .attr('transform', d => 'translate(' + (x0(d.id) + x0.bandwidth() / 2) + ',' + (height - m.bottom + 13) + ')')
+      .each(function (d) {
+        const words = d.label.split(' '); let line = []; const lines = [];
+        const max = Math.max(10, Math.floor(x0.bandwidth() / 5.4));
+        words.forEach(w => { if ((line.concat(w)).join(' ').length > max && line.length) { lines.push(line.join(' ')); line = [w]; } else line.push(w); });
+        lines.push(line.join(' '));
+        lines.slice(0, 4).forEach((t, i) => d3.select(this).append('tspan').attr('x', 0).attr('dy', i ? 11 : 0).text(t));
+      });
+    refreshCityHighlight();
+  }
+
+  /* ---------- Scatter: market size against major-corridor frontage ---------- */
+  function drawScatter(el) {
+    const width = el.clientWidth || 520, height = 300;
+    const m = { top: 14, right: 16, bottom: 36, left: 44 };
+    const svg = makeSvg(el, width, height);
+    const rows = DB.rows.filter(r => isNum(r.pop_est_2025) && isNum(r.truck_t1t2_mi_per_sqmi));
+    const x = d3.scaleLog().domain([9000, d3.max(rows, r => r.pop_est_2025) * 1.15]).range([m.left, width - m.right]);
+    const y = d3.scaleLinear().domain([0, d3.max(rows, r => r.truck_t1t2_mi_per_sqmi) * 1.12]).nice().range([height - m.bottom, m.top]);
+    const medX = d3.median(rows, r => r.pop_est_2025), medY = d3.median(rows, r => r.truck_t1t2_mi_per_sqmi);
+    svg.append('g').attr('class', 'gridline').attr('transform', 'translate(' + m.left + ',0)').call(d3.axisLeft(y).ticks(5).tickSize(-(width - m.left - m.right)).tickFormat(''));
+    svg.append('g').attr('class', 'axis').attr('transform', 'translate(0,' + (height - m.bottom) + ')').call(d3.axisBottom(x).tickValues([10000, 30000, 100000, 300000, 800000]).tickFormat(d3.format(',')).tickSizeOuter(0));
+    svg.append('g').attr('class', 'axis').attr('transform', 'translate(' + m.left + ',0)').call(d3.axisLeft(y).ticks(5).tickSizeOuter(0));
+    svg.append('text').attr('x', (m.left + width - m.right) / 2).attr('y', height - 4).attr('text-anchor', 'middle').attr('font-size', 10.5).attr('fill', COLOR.muted).text('Population, 2025 estimate (log scale)');
+    svg.append('text').attr('transform', 'rotate(-90)').attr('x', -(m.top + height - m.bottom) / 2).attr('y', 12).attr('text-anchor', 'middle').attr('font-size', 10.5).attr('fill', COLOR.muted).text('T-1/T-2 corridor miles per sq mi');
+    svg.append('line').attr('x1', x(medX)).attr('x2', x(medX)).attr('y1', m.top).attr('y2', height - m.bottom).attr('stroke', COLOR.border).attr('stroke-dasharray', '4 3');
+    svg.append('line').attr('x1', m.left).attr('x2', width - m.right).attr('y1', y(medY)).attr('y2', y(medY)).attr('stroke', COLOR.border).attr('stroke-dasharray', '4 3');
+    svg.append('text').attr('x', width - m.right - 2).attr('y', height - m.bottom - 6).attr('text-anchor', 'end').attr('font-size', 10).attr('fill', COLOR.risk).text('Large market, less corridor frontage');
+    svg.append('text').attr('x', m.left + 4).attr('y', m.top + 8).attr('font-size', 10).attr('fill', COLOR.primary).text('Small market, dense corridors');
+    const dots = svg.selectAll('circle.dot').data(rows).join('circle').attr('class', 'dot fill').attr('cx', r => x(r.pop_est_2025)).attr('cy', r => y(r.truck_t1t2_mi_per_sqmi)).attr('r', 6)
+      .attr('fill', r => state.compare.includes(r.geoid) ? CITY_COLORS[state.compare.indexOf(r.geoid) % CITY_COLORS.length] : '#9FB0BF').attr('fill-opacity', 0.9).attr('stroke', '#fff').attr('stroke-width', 1);
+    bindCityEvents(dots, r => r.geoid, r => '<strong>' + escapeHtml(r.city) + '</strong><br>Population ' + FORMATS.int(r.pop_est_2025) + '<br>T-1/T-2 miles per sq mi ' + FORMATS.dec2(r.truck_t1t2_mi_per_sqmi));
+    // labels, placed greedily so that they do not overlap
+    const placed = [];
+    rows.slice().sort((a, b) => b.pop_est_2025 - a.pop_est_2025).forEach(r => {
+      const px = x(r.pop_est_2025), py = y(r.truck_t1t2_mi_per_sqmi), w = r.city.length * 5.6;
+      const spots = [[px + 9, py + 4, 'start'], [px - 9, py + 4, 'end'], [px, py - 10, 'middle'], [px, py + 17, 'middle']];
+      for (const s of spots) {
+        const x0 = s[2] === 'start' ? s[0] : s[2] === 'end' ? s[0] - w : s[0] - w / 2;
+        const box = { x0, x1: x0 + w, y0: s[1] - 9, y1: s[1] + 2 };
+        const clash = placed.some(p => box.x0 < p.x1 && box.x1 > p.x0 && box.y0 < p.y1 && box.y1 > p.y0) || box.x0 < m.left - 4 || box.x1 > width;
+        if (!clash) { placed.push(box); svg.append('text').attr('x', s[0]).attr('y', s[1]).attr('text-anchor', s[2]).attr('font-size', 10).attr('fill', COLOR.text).style('pointer-events', 'none').text(r.city); break; }
+      }
+    });
+    refreshCityHighlight();
+  }
+  </script>
+
+  <script>
+  /* ====================================================================
+     7. PAGES: OVERVIEW, COMPARISON, FREIGHT NETWORK
+     ==================================================================== */
+
+  function metricGroupOptions(selectedId) {
+    const groups = [...new Set(METRICS.map(m => m.group))];
+    return groups.map(g => '<optgroup label="' + escapeHtml(g) + '">' +
+      METRICS.filter(m => m.group === g).map(m => '<option value="' + m.id + '"' + (m.id === selectedId ? ' selected' : '') + '>' + escapeHtml(m.label) + '</option>').join('') + '</optgroup>').join('');
+  }
+  const ordinal = n => n + (['th', 'st', 'nd', 'rd'][(n % 100 > 10 && n % 100 < 14) ? 0 : (n % 10 < 4 ? n % 10 : 0)]);
+
+  /* ---------- Page 1: Regional Overview ---------- */
+  function renderKpis() {
+    const pop = sumMetric('pop_est_2025'), jobs = sumMetric('wac_transwh_jobs_2024'), rev = sumMetric('ec_transwh_sales_k');
+    const retail = sumMetric('ec_retail_sales_k'), miles = sumMetric('truck_mi_t1t2');
+    const n = DB.rows.length;
+    const cover = k => k.n === n ? 'all ' + n + ' cities' : k.n + ' of ' + n + ' cities';
+    const items = [
+      ['Cities covered', n, 'King, Pierce, Snohomish'],
+      ['Population', FORMATS.int(pop.total), '2025 estimate, ' + cover(pop)],
+      ['Transport & warehousing jobs', FORMATS.int(jobs.total), 'LODES 2024, by workplace'],
+      ['Transport & warehousing revenue', formatMoney(rev.total * 1000), 'Economic Census 2022, ' + cover(rev)],
+      ['Retail sales', formatMoney(retail.total * 1000), 'Economic Census 2022, ' + cover(retail)],
+      ['T-1/T-2 corridor miles', FORMATS.int(miles.total), 'WSDOT FGTS 2025, inside city limits']
+    ];
+    document.getElementById('kpis').innerHTML = items.map(k =>
+      '<div class="kpi"><div class="kpi-label">' + k[0] + '</div><div class="kpi-value">' + k[1] + '</div><div class="kpi-note">' + k[2] + '</div></div>').join('');
+  }
+
+  function renderIndicatorNote() {
+    const m = METRIC_BY_ID[state.indicator];
+    const dict = DB.dictById[m.id];
+    document.getElementById('indicator-note').innerHTML = escapeHtml(m.unit) + '. Year: ' + escapeHtml(m.year) + '. Source: ' + escapeHtml(SRC[m.src]) + '.' +
+      (dict ? '<br>' + escapeHtml(dict.definition) : '');
+  }
+
+  function renderRankChart() {
+    const m = METRIC_BY_ID[state.indicator];
+    const ascending = m.good === 'low';
+    const ranked = sortedRows(m.id, ascending ? 'asc' : 'desc');
+    const missing = DB.rows.length - ranked.length;
+    let rows = ranked.slice(0, 8);
+    if (state.selected && !rows.some(r => r.geoid === state.selected)) { const sel = DB.byId[state.selected]; rows.push(sel); }
+    document.getElementById('rank-title').textContent = (ascending ? 'Closest / lowest: ' : 'Top cities: ') + m.label;
+    document.getElementById('rank-sub').textContent = missing ? missing + ' without value' : '';
+    const el = document.getElementById('rank-chart');
+    registerChart(el, () => drawBarChart(el, rows, {
+      value: r => r[m.id], label: r => r.city, id: r => r.geoid, format: v => formatValue(m, v), color: COLOR.primary,
+      tip: r => '<strong>' + escapeHtml(r.city) + '</strong><br>' + escapeHtml(m.label) + ': ' + escapeHtml(formatWithMoe(m, r)) + '<br>' + (rankOf(m.id, r.geoid) ? 'Rank ' + rankOf(m.id, r.geoid) + ' of ' + ranked.length + ' (largest first)' : 'Not available')
+    }));
+    watchChart(el);
+  }
+
+  // Observations are computed from the processed indicators, not written in advance
+  function buildObservations() {
+    const out = [];
+    const rows = DB.rows;
+    const lq = sortedRows('wac_lq_logistics');
+    if (lq.length) {
+      const top = lq[0], above = lq.filter(r => r.wac_lq_logistics > 1).length;
+      out.push('<strong>' + top.city + '</strong> has the strongest logistics job concentration: transportation, warehousing and wholesale make up ' + FORMATS.dec1(top.wac_logistics_share_pct) + '% of its workplace jobs (location quotient ' + FORMATS.dec2(top.wac_lq_logistics) + ' against 1.0 for the three-county area). ' + above + ' of ' + lq.length + ' cities are above 1.0.');
+    }
+    const dens = sortedRows('truck_t1t2_mi_per_sqmi');
+    if (dens.length) {
+      const top = dens[0], share = sortedRows('truck_t1t2_share_pct')[0];
+      out.push('<strong>' + top.city + '</strong> has the densest T-1/T-2 frontage (' + FORMATS.dec2(top.truck_t1t2_mi_per_sqmi) + ' miles per sq mi). The highest T-1/T-2 share of corridor mileage is <strong>' + share.city + '</strong> (' + FORMATS.dec1(share.truck_t1t2_share_pct) + '%).');
+    }
+    const popMed = d3.median(metricValues('pop_est_2025')), denMed = d3.median(metricValues('truck_t1t2_mi_per_sqmi'));
+    const gap = rows.filter(r => isNum(r.pop_est_2025) && isNum(r.truck_t1t2_mi_per_sqmi) && r.pop_est_2025 >= popMed && r.truck_t1t2_mi_per_sqmi < denMed).sort((a, b) => b.pop_est_2025 - a.pop_est_2025);
+    out.push(gap.length ? 'Larger markets with below-median T-1/T-2 frontage per square mile: <strong>' + gap.slice(0, 5).map(r => r.city).join(', ') + '</strong>. They have customers but rely on corridors outside their limits.' : 'No city is both above the median population and below the median T-1/T-2 frontage density.');
+    const zone = sortedRows('zoning_ind_share_pct');
+    const noZone = rows.filter(r => !isNum(r.zoning_ind_share_pct)).length;
+    if (zone.length) out.push('<strong>' + zone[0].city + '</strong> has the largest industrial share of its mapped zoning (' + FORMATS.dec1(zone[0].zoning_ind_share_pct) + '%; ' + FORMATS.int(zone[0].zoning_ind_acres) + ' acres). Zoning is not available for ' + noZone + ' cities, so this ranking covers ' + zone.length + ' of ' + rows.length + '.');
+    const growers = rows.filter(r => isNum(r.wac_transwh_growth_pct_2014_2024) && r.wac_transwh_jobs_2024 >= 1000).sort((a, b) => b.wac_transwh_growth_pct_2014_2024 - a.wac_transwh_growth_pct_2014_2024);
+    if (growers.length) out.push('Among cities with at least 1,000 transportation and warehousing jobs, <strong>' + growers[0].city + '</strong> grew these jobs fastest from 2014 to 2024 (+' + FORMATS.int(growers[0].wac_transwh_growth_pct_2014_2024) + '%, from a smaller base).');
+    const rev = sortedRows('ec_transwh_sales_per_capita')[0];
+    if (rev) out.push('Transportation and warehousing revenue per resident is highest in <strong>' + rev.city + '</strong> (' + FORMATS.usd(rev.ec_transwh_sales_per_capita) + '), which reflects airport, port or distribution activity serving more than the city\'s own residents.');
+    out.push('Data gaps: city-level manufacturing statistics are not published in the 2022 Economic Census; industrial zoning is missing for ' + noZone + ' cities; industrial lease rates and a verified warehouse inventory are unavailable.');
+    return out;
+  }
+  function renderObservations() { document.getElementById('observations').innerHTML = buildObservations().map(t => '<li>' + t + '</li>').join(''); }
+
+  function renderOverview() {
+    renderKpis();
+    const select = document.getElementById('indicator-select');
+    select.innerHTML = metricGroupOptions(state.indicator);
+    renderIndicatorNote();
+    renderRankChart();
+    renderObservations();
+  }
+
+  /* ---------- Page 2: City Comparison ---------- */
+  function renderCompareChips() {
+    const full = state.compare.length >= state.compareMax;
+    const cities = DB.rows.slice().sort((a, b) => a.city.localeCompare(b.city));
+    document.getElementById('city-chips').innerHTML = cities.map(r => {
+      const on = state.compare.includes(r.geoid);
+      return '<button type="button" class="chip' + (on ? ' on' : '') + (!on && full ? ' disabled' : '') + '" data-id="' + r.geoid + '" aria-pressed="' + on + '">' + escapeHtml(r.city) + '</button>';
+    }).join('');
+  }
+
+  function compareTableRows() {
+    // returns [{section} | {metric, values:[], median}]
+    const out = [];
+    for (const sec of COMPARE_SECTIONS) {
+      out.push({ section: sec.title });
+      for (const id of sec.ids) out.push({ metric: METRIC_BY_ID[id], median: d3.median(metricValues(id)) });
+    }
+    return out;
+  }
+  function renderCompareTable() {
+    const ids = state.compare;
+    document.getElementById('compare-sub').textContent = ids.length + ' cities selected';
+    let html = '<thead><tr><th>Indicator</th>' + ids.map((id, i) => '<th class="n" style="border-bottom:2px solid ' + CITY_COLORS[i % CITY_COLORS.length] + '">' + escapeHtml(cityName(id)) + '</th>').join('') + '<th class="n">15-city median</th></tr></thead><tbody>';
+    for (const r of compareTableRows()) {
+      if (r.section) { html += '<tr><td colspan="' + (ids.length + 2) + '" style="background:#F2F5F8;font-weight:600;color:' + COLOR.secondary + '">' + escapeHtml(r.section) + '</td></tr>'; continue; }
+      const m = r.metric, dict = DB.dictById[m.id];
+      const values = ids.map(id => DB.byId[id][m.id]);
+      const max = d3.max(values.filter(isNum));
+      const title = dict ? dict.definition + ' Source: ' + dict.source + '.' : m.label;
+      html += '<tr><td title="' + escapeHtml(title) + '">' + escapeHtml(m.label) + '<div class="muted" style="font-size:10.5px">' + escapeHtml(m.unit) + ', ' + escapeHtml(m.year) + '</div></td>' +
+        ids.map(id => { const row = DB.byId[id]; const v = row[m.id]; const na = !isNum(v);
+          const moe = m.moe && !na && row[m.moe] !== null ? '<div class="moe">±' + escapeHtml(FORMATS[m.fmt](row[m.moe])) + '</div>' : '';
+          return '<td class="n' + (na ? ' na' : '') + '"' + (isNum(v) && v === max && values.filter(isNum).length > 1 ? ' style="font-weight:600"' : '') + '>' + escapeHtml(formatValue(m, v)) + moe + '</td>'; }).join('') +
+        '<td class="n muted">' + escapeHtml(formatValue(m, r.median)) + '</td></tr>';
+    }
+    document.getElementById('compare-table').innerHTML = html + '</tbody>';
+  }
+
+  function renderCompareCharts() {
+    const g = document.getElementById('grouped-chart'), s = document.getElementById('scatter-chart');
+    registerChart(g, () => drawGroupedChart(g, state.compare, GROUPED_METRICS)); watchChart(g);
+    registerChart(s, () => drawScatter(s)); watchChart(s);
+  }
+
+  function renderRankTable() {
+    const m = METRIC_BY_ID[state.rankMetric];
+    const sort = state.rankSort;
+    const withRank = DB.rows.map(r => ({ row: r, value: r[m.id], rank: rankOf(m.id, r.geoid) }));
+    withRank.sort((a, b) => {
+      let cmp;
+      if (sort.key === 'city') cmp = a.row.city.localeCompare(b.row.city);
+      else if (sort.key === 'rank') cmp = (a.rank === null) - (b.rank === null) || (a.rank - b.rank);
+      else { if (!isNum(a.value) || !isNum(b.value)) return (!isNum(a.value)) - (!isNum(b.value)); cmp = a.value - b.value; }
+      return sort.dir === 'asc' ? cmp : -cmp;
+    });
+    const arrow = key => sort.key === key ? (sort.dir === 'asc' ? ' ▲' : ' ▼') : '';
+    const maxV = d3.max(withRank, d => d.value) || 1;
+    document.getElementById('rank-table').innerHTML =
+      '<thead><tr><th class="n sortable" data-sort="rank">Rank' + arrow('rank') + '</th><th class="sortable" data-sort="city">City' + arrow('city') + '</th><th class="n sortable" data-sort="value">' + escapeHtml(m.label) + ' (' + escapeHtml(m.unit) + ')' + arrow('value') + '</th><th>Year</th><th>Source</th></tr></thead><tbody>' +
+      withRank.map(d => '<tr data-geoid="' + d.row.geoid + '" class="' + (d.row.geoid === state.selected ? 'sel' : '') + '" style="cursor:pointer"><td class="n">' + (d.rank || '–') + '</td><td>' + escapeHtml(d.row.city) + '</td><td class="n' + (isNum(d.value) ? '' : ' na') + '">' +
+        (isNum(d.value) ? '<span style="display:inline-block;height:8px;width:' + Math.round(60 * Math.abs(d.value) / maxV) + 'px;background:' + COLOR.primary + ';opacity:.55;margin-right:6px;vertical-align:middle"></span>' : '') + escapeHtml(formatWithMoe(m, d.row)) + '</td><td>' + escapeHtml(m.year) + '</td><td>' + escapeHtml(SRC[m.src]) + '</td></tr>').join('') + '</tbody>';
+  }
+
+  function renderCompare() {
+    renderCompareChips();
+    renderCompareTable();
+    renderCompareCharts();
+    const select = document.getElementById('rank-metric');
+    if (!select.options.length) select.innerHTML = metricGroupOptions(state.rankMetric);
+    renderRankTable();
+  }
+
+  function downloadCsv(filename, rows) {
+    const text = d3.csvFormatRows(rows);
+    const blob = new Blob(['﻿' + text], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = filename;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+  function compareCsvRows() {
+    const ids = state.compare;
+    const header = ['indicator_id', 'indicator', 'unit', 'reference_year', 'source'].concat(ids.map(cityName), ['15_city_median']);
+    const rows = [header];
+    for (const sec of COMPARE_SECTIONS) for (const id of sec.ids) {
+      const m = METRIC_BY_ID[id];
+      const scale = m.fmt === 'usdK' ? 1000 : 1;       // *_k columns are thousands of dollars; the export uses full dollars like the screen
+      const median = d3.median(metricValues(id));
+      rows.push([m.id, m.label, m.unit, m.year, SRC[m.src]].concat(ids.map(g => isNum(DB.byId[g][id]) ? DB.byId[g][id] * scale : ''), [isNum(median) ? median * scale : '']));
+    }
+    rows.push([]);
+    rows.push(['Blank cells mean the value is not published or not available (never zero). Margins of error for ACS estimates are in data/city_indicators.csv.']);
+    return rows;
+  }
+
+  /* ---------- Page 3: Freight Network ---------- */
+  function renderFreightFilters() {
+    document.getElementById('class-filters').innerHTML = FGTS_CLASSES.map(c => {
+      const key = 'truck_mi_' + c.id.replace('-', '').toLowerCase();
+      const miles = sumMetric(key);
+      return '<label class="check" style="padding:2px 0"><input type="checkbox" data-class="' + c.id + '"' + (state.classOn[c.id] ? ' checked' : '') + '><span class="swatch" style="background:' + c.color + '"></span><span><strong>' + c.label + '</strong> <span class="muted">' + escapeHtml(c.note) + ' &middot; ' + FORMATS.int(miles.total) + ' mi in the 15 cities</span></span></label>';
+    }).join('');
+    document.getElementById('class-note').textContent = state.truckView === 'class'
+      ? 'T-1 and T-2 are drawn at every zoom level; lower classes appear progressively as you zoom in.'
+      : 'Traffic view: color and width show average daily truck traffic. About half of the segments have no reported count and are drawn thin grey.';
+    document.getElementById('facility-filters').innerHTML = FACILITY_TYPES.map(t => {
+      const count = DB.facilities.features.filter(f => f.properties.facility_type === t.id).length;
+      return '<label class="check" style="padding:2px 0"><input type="checkbox" data-facility="' + t.id + '"' + (state.facilityOn[t.id] ? ' checked' : '') + '><span class="legend-icon">' + facilityIconSvg(t.id) + '</span> ' + t.label + ' <span class="muted">(' + count + ' in the three counties)</span></label>';
+    }).join('');
+  }
+
+  function renderFreightCharts() {
+    const classKeys = FGTS_CLASSES.map(c => ({ field: 'truck_mi_' + c.id.replace('-', '').toLowerCase(), color: c.color, label: c.label }));
+    const rows = DB.rows.filter(r => isNum(r.truck_mi_total)).sort((a, b) => b.truck_mi_total - a.truck_mi_total);
+    const mile = document.getElementById('mileage-chart');
+    registerChart(mile, () => drawStackedBars(mile, rows, classKeys)); watchChart(mile);
+
+    // Facilities by type and city (point-in-polygon counts); only cities with at least one are listed
+    const facRows = DB.rows.filter(r => r.fac_total_count > 0).sort((a, b) => b.fac_total_count - a.fac_total_count);
+    const facKeys = [{ field: 'fac_port_count', color: '#234C69', label: 'Port' }, { field: 'fac_rail_count', color: '#9A681F', label: 'Rail' }, { field: 'fac_airport_count', color: '#327B85', label: 'Airport' }];
+    const fac = document.getElementById('facility-chart');
+    registerChart(fac, () => { drawStackedBars(fac, facRows, facKeys); }); watchChart(fac);
+    const outside = DB.facilities.features.filter(f => !f.properties.study_city).map(f => f.properties.name);
+    document.getElementById('facility-note').innerHTML = (DB.rows.length - facRows.length) + ' of the 15 cities have none inside their boundary.' + (outside.length ? ' Located in the three counties but outside all 15 city boundaries: ' + escapeHtml(outside.join(', ')) + '.' : '');
+
+    // Regional cargo: NWSA, Seattle and Tacoma harbors combined
+    const completeYears = DB.cargoAnnual.filter(a => a.complete).map(a => a.year);
+    const sumBy = category => completeYears.map(y => ({ x: y, y: d3.sum(DB.cargoMonthly.filter(c => c.year === y && c.category === category), c => c.teus) }));
+    const series = [
+      { key: 'total', label: 'All cargo', color: COLOR.secondary, points: sumBy('Total TEUs') },
+      { key: 'imp', label: 'Loaded imports', color: COLOR.freight, points: sumBy('International Imports Full') },
+      { key: 'exp', label: 'Loaded exports', color: COLOR.primary, points: sumBy('International Exports Full') }
+    ];
+    const cargo = document.getElementById('cargo-chart');
+    registerChart(cargo, () => drawLineChart(cargo, series, {})); watchChart(cargo);
+    const last = series[0].points[series[0].points.length - 1], first = series[0].points[0];
+    document.getElementById('cargo-note').innerHTML = 'Northwest Seaport Alliance, Seattle and Tacoma harbors <strong>combined</strong>; these volumes are not split between the two cities. Twenty-foot-equivalent units (TEU), complete calendar years only (' + first.x + ' to ' + last.x + '). All cargo changed ' + (last.y >= first.y ? '+' : '') + FORMATS.dec1(100 * (last.y - first.y) / first.y) + '% between ' + first.x + ' and ' + last.x + '. ' + (DB.cargoAnnual.some(a => !a.complete) ? 'The latest partial year is left out. ' : '') + 'Source: ' + SRC.nwsa + '.';
+  }
+
+  function renderFreight() {
+    renderFreightFilters();
+    renderFreightCharts();
+  }
+  </script>
+
+  <script>
+  /* ====================================================================
+     8. SITE SELECTION: MULTI-CRITERIA SCREENING MODEL
+     ====================================================================
+     score(city) = sum(weight_f x factorScore_f) / sum(weight_f)       over the factors that have data
+     factorScore_f = weighted mean of its sub-indicator scores (0-100)
+     sub-indicator score = min-max scaling across the 15 cities (log10 first for size counts);
+                           inverted when lower values are better (distance, cost)
+     A city gets a full score only when ALL five factors have data. Otherwise it gets a clearly
+     labeled partial-data screening score, and it is not ranked against the full-score cities. */
+
+  const normalizerCache = {};
+  function normalizerFor(sub) {
+    if (normalizerCache[sub.id]) return normalizerCache[sub.id];
+    const transform = v => sub.log ? Math.log10(Math.max(v, 1)) : v;
+    const t = metricValues(sub.id).map(transform);
+    const lo = d3.min(t), hi = d3.max(t);
+    const fn = v => {
+      if (!isNum(v)) return null;                    // missing stays missing
+      if (hi === lo) return 0.5;
+      const s = (transform(v) - lo) / (hi - lo);
+      return sub.dir === 1 ? s : 1 - s;
+    };
+    normalizerCache[sub.id] = fn;
+    return fn;
+  }
+  function subWeight(sub, portHeavy) { return portHeavy && sub.id === 'dist_nearest_port_km' ? 2 : sub.w; }
+
+  function computeSuitability(weights, portHeavy) {
+    const total = d3.sum(FACTORS, f => weights[f.id]);
+    const results = DB.rows.map(r => {
+      const factorScores = {};
+      for (const f of FACTORS) {
+        let wSum = 0, sSum = 0, ok = true;
+        for (const sub of f.subs) {
+          const n = normalizerFor(sub)(r[sub.id]);
+          if (n === null) { ok = false; break; }
+          const w = subWeight(sub, portHeavy); wSum += w; sSum += w * n;
+        }
+        factorScores[f.id] = ok && wSum > 0 ? 100 * sSum / wSum : null;
+      }
+      const available = FACTORS.filter(f => factorScores[f.id] !== null);
+      const wAvail = d3.sum(available, f => weights[f.id]);
+      const score = wAvail > 0 ? d3.sum(available, f => weights[f.id] * factorScores[f.id]) / wAvail : null;
+      const contributions = {};
+      available.forEach(f => { contributions[f.id] = wAvail > 0 ? weights[f.id] / wAvail * factorScores[f.id] : 0; });
+      return { geoid: r.geoid, city: r.city, factorScores, contributions, score, complete: available.length === FACTORS.length,
+               missing: FACTORS.filter(f => factorScores[f.id] === null).map(f => f.id), weightCovered: total > 0 ? wAvail / total : 0 };
+    });
+    const ranked = results.filter(x => x.complete && x.score !== null).sort((a, b) => b.score - a.score);
+    ranked.forEach((x, i) => { x.rank = i + 1; });
+    const partial = results.filter(x => !x.complete).sort((a, b) => (b.score || 0) - (a.score || 0));
+    return { total, results, ranked, partial, byId: Object.fromEntries(results.map(x => [x.geoid, x])) };
+  }
+  function currentModel() { return computeSuitability(state.weights, state.portHeavy); }
+
+  // Re-rank while the transportation weight moves from 10% to 60% and the other weights shrink or grow in proportion
+  function sensitivityRuns() {
+    const total = d3.sum(FACTORS, f => state.weights[f.id]);
+    if (total <= 0) return [];
+    const base = Object.fromEntries(FACTORS.map(f => [f.id, 100 * state.weights[f.id] / total]));
+    const others = 100 - base.transport;
+    return d3.range(10, 65, 5).map(tw => {
+      const w = {};
+      FACTORS.forEach(f => { w[f.id] = f.id === 'transport' ? tw : (others > 0 ? base[f.id] * (100 - tw) / others : (100 - tw) / (FACTORS.length - 1)); });
+      const m = computeSuitability(w, state.portHeavy);
+      return { tw, ranks: Object.fromEntries(m.ranked.map(x => [x.geoid, x.rank])) };
+    });
+  }
+
+  function subReason(sub, geoid) {
+    const m = METRIC_BY_ID[sub.id];
+    const row = DB.byId[geoid];
+    const have = metricValues(sub.id);
+    const rank = isNum(row[sub.id]) ? have.filter(v => sub.dir === 1 ? v > row[sub.id] : v < row[sub.id]).length + 1 : null;
+    const name = m.label.replace(/ \(county\)$/, '');
+    return name + ' ' + formatValue(m, row[sub.id]) + (rank ? ' (' + ordinal(rank) + (sub.dir === 1 ? ' highest' : ' lowest') + ' of ' + have.length + ')' : '');
+  }
+  function factorReason(factor, geoid) {
+    const row = DB.byId[geoid];
+    const missing = factor.subs.filter(s => !isNum(row[s.id]));
+    if (missing.length) {
+      if (factor.id === 'land') return 'Not scored: no official city zoning layer was found for ' + row.city + ', so industrial-zoned acres are unknown (not zero).';
+      return 'Not scored: ' + missing.map(s => METRIC_BY_ID[s.id].label).join(', ') + ' not available.';
+    }
+    return factor.subs.map(s => subReason(s, geoid)).join('; ') + '.' + (factor.id === 'cost' ? ' County-level wage only; land and lease costs are unavailable.' : '');
+  }
+
+  /* ---------- Controls ---------- */
+  function renderPresetSelect() {
+    const select = document.getElementById('preset-select');
+    select.innerHTML = PRESETS.map(p => '<option value="' + p.id + '"' + (state.preset === p.id ? ' selected' : '') + '>' + p.label + '</option>').join('') +
+      '<option value="custom"' + (state.preset === 'custom' ? ' selected' : '') + '>Custom weights</option>';
+    const preset = PRESETS.find(p => p.id === state.preset);
+    document.getElementById('preset-note').textContent = preset ? preset.note : 'Weights adjusted by hand. Pick a preset to reset them.';
+  }
+  function renderWeights() {
+    const total = d3.sum(FACTORS, f => state.weights[f.id]);
+    document.getElementById('weights').innerHTML = FACTORS.map(f => {
+      const pct = total > 0 ? Math.round(100 * state.weights[f.id] / total) : 0;
+      return '<div class="weight-row"><div class="lbl"><span><span class="swatch box" style="background:' + f.color + '"></span> ' + f.label + '</span><span class="val num" id="wv-' + f.id + '">' + pct + '%</span></div>' +
+        '<input type="range" min="0" max="100" step="1" value="' + state.weights[f.id] + '" data-factor="' + f.id + '" aria-label="' + f.label + ' weight"><span class="muted num" style="text-align:right">' + state.weights[f.id] + '</span></div>';
+    }).join('');
+    document.getElementById('weight-total').textContent = total > 0 ? 'Rescaled to 100%' : 'All weights are zero';
+  }
+  function updateWeightLabels() {
+    const total = d3.sum(FACTORS, f => state.weights[f.id]);
+    for (const f of FACTORS) {
+      const el = document.getElementById('wv-' + f.id);
+      if (el) el.textContent = (total > 0 ? Math.round(100 * state.weights[f.id] / total) : 0) + '%';
+      const input = document.querySelector('input[data-factor="' + f.id + '"]');
+      if (input && input.nextElementSibling) input.nextElementSibling.textContent = state.weights[f.id];
+    }
+    document.getElementById('weight-total').textContent = total > 0 ? 'Rescaled to 100%' : 'All weights are zero';
+  }
+
+  /* ---------- Ranking ---------- */
+  function renderSiteRanking() {
+    const model = currentModel();
+    const el = document.getElementById('site-ranking');
+    if (model.total <= 0) { el.innerHTML = '<div class="notice risk">All weights are zero. Raise at least one weight to rank cities.</div>'; return; }
+    const bar = x => '<span class="score-bar">' + FACTORS.filter(f => x.contributions[f.id] !== undefined).map(f => '<span title="' + f.label + ' ' + FORMATS.dec1(x.contributions[f.id]) + ' points" style="width:' + x.contributions[f.id] + '%;background:' + f.color + '"></span>').join('') + '</span>';
+    let html = model.ranked.map(x => '<div class="rank-row' + (x.geoid === state.selected ? ' sel' : '') + '" data-geoid="' + x.geoid + '"><span class="r">' + x.rank + '</span><span>' + escapeHtml(x.city) + '</span>' + bar(x) + '<span class="s">' + FORMATS.int(x.score) + '</span></div>').join('');
+    if (model.partial.length) {
+      html += '<div class="legend-title" style="margin-top:10px">Partial-data screening (not ranked)</div><div class="panel-note" style="margin:0 0 4px">These cities lack data for one or more factors, so no full score is shown. The partial value averages the factors that exist and is not comparable with the scores above.</div>' +
+        model.partial.map(x => '<div class="rank-row' + (x.geoid === state.selected ? ' sel' : '') + '" data-geoid="' + x.geoid + '" style="opacity:.85"><span class="r">&ndash;</span><span>' + escapeHtml(x.city) + '</span>' + (x.score === null ? '<span class="muted">no data</span>' : bar(x)) + '<span class="s muted" title="Partial score">' + (x.score === null ? '' : FORMATS.int(x.score) + '*') + '</span></div>').join('') +
+        '<div class="panel-note">* Partial: missing ' + [...new Set(model.partial.flatMap(x => x.missing))].map(id => FACTORS.find(f => f.id === id).label.toLowerCase()).join(', ') + '.</div>';
+    }
+    html += '<div class="row" style="margin-top:8px;gap:10px">' + FACTORS.map(f => '<span class="row" style="gap:4px;font-size:10.5px"><span class="swatch box" style="background:' + f.color + '"></span>' + f.label.split(' ')[0] + '</span>').join('') + '</div>';
+    el.innerHTML = html;
+    document.getElementById('rank-status').textContent = model.ranked.length + ' scored, ' + model.partial.length + ' partial';
+    document.getElementById('site-ranking-note').textContent = 'Bar segments show each factor\'s contribution to the 0-100 score. Scores compare these 15 cities only: a score of 70 is not an absolute quality rating.';
+  }
+
+  function updateSiteMap() {
+    const model = currentModel();
+    const scores = new Map(model.ranked.map(x => [x.geoid, x.score]));
+    const partial = new Set(model.partial.map(x => x.geoid));
+    setCityStyle({ mode: 'score', scores, partial });
+  }
+
+  /* ---------- Detail panels below the map ---------- */
+  function drawRankLines(el, runs, lineIds, selectedId) {
+    const width = el.clientWidth || 380, height = 230;
+    const m = { top: 12, right: 72, bottom: 30, left: 30 };
+    const svg = makeSvg(el, width, height);
+    const n = d3.max(runs, r => Object.keys(r.ranks).length) || 1;
+    const x = d3.scaleLinear().domain([10, 60]).range([m.left, width - m.right]);
+    const y = d3.scaleLinear().domain([1, n]).range([m.top, height - m.bottom]);
+    svg.append('g').attr('class', 'gridline').attr('transform', 'translate(' + m.left + ',0)').call(d3.axisLeft(y).tickValues(d3.range(1, n + 1, 2)).tickSize(-(width - m.left - m.right)).tickFormat(''));
+    svg.append('g').attr('class', 'axis').attr('transform', 'translate(0,' + (height - m.bottom) + ')').call(d3.axisBottom(x).tickValues(d3.range(10, 65, 10)).tickFormat(d => d + '%').tickSizeOuter(0));
+    svg.append('g').attr('class', 'axis').attr('transform', 'translate(' + m.left + ',0)').call(d3.axisLeft(y).tickValues(d3.range(1, n + 1, 2)).tickSizeOuter(0));
+    svg.append('text').attr('x', (m.left + width - m.right) / 2).attr('y', height - 3).attr('text-anchor', 'middle').attr('font-size', 10.5).attr('fill', COLOR.muted).text('Transportation weight');
+    svg.append('text').attr('transform', 'rotate(-90)').attr('x', -height / 2 + 8).attr('y', 10).attr('text-anchor', 'middle').attr('font-size', 10.5).attr('fill', COLOR.muted).text('Rank (1 = best)');
+    const palette = ['#234C69', '#327B85', '#D1A054', '#8FA7BC', '#7DB0B8', '#9A681F'];
+    lineIds.forEach((id, i) => {
+      const pts = runs.map(r => ({ tw: r.tw, rank: r.ranks[id] })).filter(p => isNum(p.rank));
+      if (!pts.length) return;
+      const isSel = id === selectedId;
+      const color = isSel ? COLOR.risk : palette[i % palette.length];
+      svg.append('path').datum(pts).attr('fill', 'none').attr('stroke', color).attr('stroke-width', isSel ? 3 : 1.8).attr('stroke-opacity', isSel ? 1 : 0.85).attr('d', d3.line().x(p => x(p.tw)).y(p => y(p.rank)));
+      const last = pts[pts.length - 1];
+      svg.append('circle').attr('cx', x(last.tw)).attr('cy', y(last.rank)).attr('r', 3).attr('fill', color);
+      svg.append('text').attr('x', x(last.tw) + 6).attr('y', y(last.rank) + 4).attr('font-size', 10.5).attr('font-weight', isSel ? 700 : 400).attr('fill', COLOR.text).text(cityName(id));
+    });
+  }
+
+  function showSiteDetail() {
+    const el = document.getElementById('site-detail');
+    const model = currentModel();
+    const sel = state.selected && model.byId[state.selected];
+    let card1;
+    if (!sel) {
+      card1 = '<div class="panel"><div class="panel-head"><h3>Factor scores and reasons</h3></div><p class="muted">Select a city on the map or in the ranking to see how its score is built, the reasons for each factor and which inputs are missing.</p></div>';
+    } else {
+      const head = sel.complete
+        ? 'Screening score <strong>' + FORMATS.int(sel.score) + '</strong> of 100 &middot; rank ' + sel.rank + ' of ' + model.ranked.length
+        : '<span class="tag warn">Partial-data screening</span> ' + (sel.score === null ? 'No scoreable factor.' : 'Average of the available factors: ' + FORMATS.int(sel.score) + '. No full score and no rank.');
+      card1 = '<div class="panel"><div class="panel-head"><h3>' + escapeHtml(sel.city) + ': factor scores and reasons</h3></div><div style="margin-bottom:6px">' + head + '</div>' +
+        FACTORS.map(f => {
+          const s = sel.factorScores[f.id];
+          const w = model.total > 0 ? Math.round(100 * state.weights[f.id] / model.total) : 0;
+          return '<div class="factor-line"><span><span class="swatch box" style="background:' + f.color + '"></span> ' + f.label + ' <span class="muted">(' + w + '%)</span></span>' +
+            '<span class="score-bar"><span style="width:' + (s === null ? 0 : s) + '%;background:' + f.color + '"></span></span><span class="num" style="text-align:right">' + (s === null ? 'n/a' : FORMATS.int(s)) + '</span>' +
+            '<span class="reason">' + escapeHtml(factorReason(f, sel.geoid)) + '</span></div>';
+        }).join('') + '</div>';
+    }
+    // Sensitivity
+    const runs = sensitivityRuns();
+    const baseTop = model.ranked.slice(0, 5).map(x => x.geoid);
+    const lineIds = sel && sel.complete && !baseTop.includes(sel.geoid) ? baseTop.concat(sel.geoid) : baseTop;
+    let sensText = '';
+    if (runs.length) {
+      const topAlways = model.ranked.filter(x => runs.every(r => r.ranks[x.geoid] && r.ranks[x.geoid] <= 3)).map(x => x.city);
+      const anyTop3 = [...new Set(runs.flatMap(r => Object.entries(r.ranks).filter(e => e[1] <= 3).map(e => e[0])))];
+      const first = runs[0], last = runs[runs.length - 1];
+      const changed = model.ranked.filter(x => Math.abs((first.ranks[x.geoid] || 0) - (last.ranks[x.geoid] || 0)) >= 3).map(x => x.city + ' (' + first.ranks[x.geoid] + ' to ' + last.ranks[x.geoid] + ')');
+      sensText = (topAlways.length ? 'Top 3 at every tested weight: <strong>' + topAlways.join(', ') + '</strong>. ' : 'No city stays in the top 3 at every tested transportation weight. ') +
+        anyTop3.length + ' cities reach the top 3 somewhere between 10% and 60%. ' + (changed.length ? 'Rank moves by 3 or more places from 10% to 60% for: ' + escapeHtml(changed.join(', ')) + '.' : 'No city moves by 3 or more places.');
+    }
+    const card2 = '<div class="panel"><div class="panel-head"><h3>Weight sensitivity</h3></div><div class="chart" id="sens-chart"></div><p class="panel-note">Ranks of the five leading cities' + (sel && sel.complete && !baseTop.includes(sel.geoid) ? ' and the selected city' : '') + ' as the transportation weight changes (other weights scale proportionally). ' + sensText + '</p></div>';
+    // Coverage matrix
+    const covRows = DB.rows.slice().sort((a, b) => a.city.localeCompare(b.city)).map(r => {
+      const x = model.byId[r.geoid];
+      return '<tr class="' + (r.geoid === state.selected ? 'sel' : '') + '"><td>' + escapeHtml(r.city) + '</td>' + FACTORS.map(f => '<td title="' + f.label + '">' + (x.factorScores[f.id] === null ? '<span style="color:' + COLOR.risk + '">✕</span>' : '<span style="color:' + COLOR.primary + '">●</span>') + '</td>').join('') + '<td>' + (x.complete ? '<span class="tag ok">full</span>' : '<span class="tag warn">partial</span>') + '</td></tr>';
+    }).join('');
+    const card3 = '<div class="panel"><div class="panel-head"><h3>Data coverage by factor</h3></div><table class="data-table cov-table"><thead><tr><th>City</th>' + FACTORS.map(f => '<th title="' + f.label + '">' + f.label.split(' ')[0] + '</th>').join('') + '<th>Score</th></tr></thead><tbody>' + covRows + '</tbody></table></div>';
+    const card4 = '<div class="panel"><div class="panel-head"><h3>How to read this model</h3></div><ul class="obs">' +
+      '<li>Transportation uses T-1/T-2 corridor miles per sq mi plus <strong>straight-line</strong> distances from the city centroid to the nearest freight facility and port. They are not truck routes or travel times.</li>' +
+      '<li>Demand = population and median household income. Labor = working-age population and unemployment (higher unemployment is treated as more available labor).</li>' +
+      '<li>Operating cost uses county warehousing wages only, a labor-cost proxy; land and lease costs are not in public data.</li></ul>' +
+      '<h4 style="margin:8px 0 3px;font-size:12px">Inputs not available</h4><ul class="obs">' + UNAVAILABLE_INPUTS.map(t => '<li>' + escapeHtml(t) + '</li>').join('') + '</ul></div>';
+    el.innerHTML = card1 + card2 + card3 + card4;
+    const chart = document.getElementById('sens-chart');
+    registerChart(chart, () => drawRankLines(chart, runs, lineIds, state.selected)); watchChart(chart);
+  }
+
+  function renderSite() {
+    renderPresetSelect();
+    renderWeights();
+    renderSiteRanking();
+    showSiteDetail();
+  }
+  function applyPreset(id) {
+    const preset = PRESETS.find(p => p.id === id);
+    if (!preset) return;
+    state.preset = id; state.weights = Object.assign({}, preset.weights); state.portHeavy = !!preset.portHeavy;
+    renderSite();
+    if (state.page === 'site') updateSiteMap();
+  }
+  state.portHeavy = false;
+  </script>
+
+  <script>
+  /* ====================================================================
+     9. DATA AND METHODOLOGY PAGE
+     ==================================================================== */
+
+  // Inventory of every dataset used. "kept" files are the originals in raw_data/v2; "web" files are in data/.
+  const DATASETS = [
+    { name: 'City boundaries (15 places)', publisher: 'U.S. Census Bureau, TIGERweb', year: '2026 boundaries', geo: 'Incorporated place', web: 'cities.geojson', raw: 'raw_data/v2/census_boundaries/', url: 'https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/Places_CouSub_ConCity_SubMCD/MapServer/4', use: 'Study-area polygons, GEOID join key, land area' },
+    { name: 'County boundaries (King, Pierce, Snohomish)', publisher: 'U.S. Census Bureau, TIGERweb', year: '2026 boundaries', geo: 'County', web: '(used in processing)', raw: 'raw_data/v2/census_boundaries/', url: 'https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb', use: 'Study-area filter; county share of cross-county cities' },
+    { name: 'American Community Survey 5-year, tables B01003, B01001, B11001, B19013, B23025, B08013, B08301', publisher: 'U.S. Census Bureau', year: '2020-2024', geo: 'Place', web: 'city_indicators.csv', raw: 'raw_data/v2/acs5_2024/', url: 'https://www.census.gov/data/developers/data-sets/acs-5year.html', use: 'Population, households, income, labor force, commute, with margins of error' },
+    { name: 'Population Estimates, sub-county, vintage 2025', publisher: 'U.S. Census Bureau', year: '2020 base to 2025', geo: 'Place', web: 'city_indicators.csv', raw: 'raw_data/v2/popest/', url: 'https://www2.census.gov/programs-surveys/popest/datasets/2020-2025/cities/totals/sub-est2025.csv', use: 'Population growth, density, per-resident denominators' },
+    { name: 'Economic Census, NAICS 31-33, 42, 44-45, 48-49', publisher: 'U.S. Census Bureau', year: '2022', geo: 'Place (county parts summed)', web: 'city_indicators.csv', raw: 'raw_data/v2/economic_census_2022/', url: 'https://www.census.gov/programs-surveys/economic-census/data/tables.html', use: 'Establishments, employees, payroll, sales or revenue (manufacturing has no place-level file)' },
+    { name: 'LEHD LODES 8, Workplace Area Characteristics (WAC) and geographic crosswalk', publisher: 'U.S. Census Bureau, LEHD', year: '2014, 2019, 2024', geo: 'Census block aggregated to place', web: 'city_indicators.csv', raw: 'raw_data/v2/lodes/', url: 'https://lehd.ces.census.gov/data/', use: 'Workplace jobs by sector, location quotients, density and growth' },
+    { name: 'FGTS truck freight corridors', publisher: 'WSDOT', year: '2025 FGTS', geo: 'Road segments (lines)', web: 'freight_truck.geojson', raw: 'raw_data/v2/wsdot/', url: 'https://data.wsdot.wa.gov/arcgis/rest/services/Shared/FreightSystemData/FeatureServer/0', use: 'Freight class, tonnage and truck traffic by segment; mileage by city' },
+    { name: 'Truck Freight Economic Corridors', publisher: 'WSDOT', year: 'published 2021', geo: 'Road segments (lines)', web: 'freight_economic_corridors.geojson', raw: 'raw_data/v2/wsdot/', url: 'https://data.wsdot.wa.gov/arcgis/rest/services/Shared/FreightSystemData/FeatureServer/4', use: 'Economic corridor overlay' },
+    { name: 'FGTS rail corridors', publisher: 'WSDOT', year: '2025', geo: 'Rail lines', web: 'freight_rail.geojson', raw: 'raw_data/v2/wsdot/', url: 'https://data.wsdot.wa.gov/arcgis/rest/services/Shared/FreightSystemData/FeatureServer/1', use: 'Rail network and mileage by city' },
+    { name: 'Freight intermodal facilities', publisher: 'WSDOT', year: 'published 2019', geo: 'Points', web: 'freight_facilities.geojson', raw: 'raw_data/v2/wsdot/', url: 'https://data.wsdot.wa.gov/arcgis/rest/services/Shared/FreightSystemData/FeatureServer/3', use: 'Ports, rail terminals, cargo airports; straight-line distances' },
+    { name: 'Manufacturing/Industrial Centers', publisher: 'Puget Sound Regional Council', year: 'as published', geo: 'Polygons', web: 'industrial_centers.geojson', raw: 'raw_data/v2/psrc/', url: 'https://services6.arcgis.com/GWxg6t7KXELn1thE/arcgis/rest/services/Manufacturing_Industrial_Centers/FeatureServer', use: 'Industrial center area by city' },
+    { name: 'City zoning layers (Seattle, Tacoma, Kent, Renton, Tukwila, Auburn, SeaTac, Sumner, Puyallup, Everett)', publisher: 'Each city (ArcGIS REST services; see download log)', year: 'as published', geo: 'Zoning polygons', web: 'industrial_zoning.geojson', raw: 'raw_data/v2/zoning/', url: 'documentation/zoning_crosswalk.csv', use: 'Industrial-zoned acres through the documented crosswalk' },
+    { name: 'QCEW annual averages 2024, King, Pierce and Snohomish counties', publisher: 'U.S. Bureau of Labor Statistics (with Washington ESD)', year: '2024', geo: 'COUNTY', web: 'county_wages.csv', raw: 'raw_data/v2/qcew/', url: 'https://esd.wa.gov/jobs-and-training/labor-market-information/employment-and-wages/covered-employment-qcew', use: 'County wage levels (labor-cost proxy)' },
+    { name: 'Historical cargo statistics (TEU)', publisher: 'Northwest Seaport Alliance', year: '2015 to 2026 (partial)', geo: 'REGION (Seattle and Tacoma harbors combined)', web: 'nwsa_cargo_annual_teu.csv, nwsa_cargo_monthly_teu.csv', raw: 'raw_data/v2/nwsa/', url: 'https://www.nwseaportalliance.com/about-us/cargo-statistics', use: 'Regional container trend' }
+  ];
+
+  const NOT_ACQUIRED = [
+    ['Industrial and warehouse lease rates, land prices', 'No public source with city or submarket coverage was found. Residential rent, household income and assessed values are not used as substitutes.'],
+    ['Verified warehouse and distribution-center inventory', 'No official public inventory was found. No warehouse layer is drawn.'],
+    ['City zoning for Bellevue, Federal Way, Des Moines, Fife, Lakewood', 'No official city zoning polygon service for the correct city was located (services found for Lakewood belonged to Lakewood in Ohio, Colorado, New Jersey and California and were not used). Federal Way publishes only a comprehensive-plan layer and Fife only a partial business-zone layer.'],
+    ['Industrial parcels and commercial property assessments', 'County assessor data were not obtained; no parcel-level analysis is made.'],
+    ['Place-level manufacturing statistics', 'The 2022 Economic Census manufacturing file contains no place geography. LODES manufacturing jobs are used instead.'],
+    ['Road-network routing', 'No routing service was used; only straight-line distances are reported and they are labeled as such.']
+  ];
+
+  function renderMethod() {
+    const doc = document.getElementById('method-doc');
+    const dict = DB.dictionary;
+    const numeric = dict.filter(d => !d.indicator_id.endsWith('_moe') && d.unit !== 'text' && !['geoid', 'centroid_lon', 'centroid_lat'].includes(d.indicator_id));
+    const covById = {};
+    for (const c of DB.coverage) { covById[c.indicator_id] = covById[c.indicator_id] || { ok: 0, bad: [] }; if (c.status === 'ok') covById[c.indicator_id].ok++; else covById[c.indicator_id].bad.push(c); }
+    const complete = numeric.filter(d => covById[d.indicator_id] && covById[d.indicator_id].ok === DB.rows.length).length;
+    const moeCount = dict.filter(d => d.indicator_id.endsWith('_moe')).length;
+    const partialIds = numeric.filter(d => covById[d.indicator_id] && covById[d.indicator_id].bad.length);
+
+    const missingRows = Object.entries(covById).filter(([id, v]) => v.bad.length).map(([id, v]) => {
+      const d = DB.dictById[id];
+      return '<tr><td>' + escapeHtml(d ? d.indicator_name : id) + '<div class="muted" style="font-size:10.5px">' + id + '</div></td><td><span class="tag warn">' + escapeHtml(v.bad[0].status.replace('_', ' ')) + '</span></td><td class="n">' + v.bad.length + ' of ' + DB.rows.length + '</td><td>' + escapeHtml(v.bad.map(b => b.city).join(', ')) + '</td><td>' + escapeHtml(v.bad[0].note) + '</td></tr>';
+    }).join('');
+
+    const lastUpdate = DB.summary ? DB.summary.processed_on : 'n/a';
+    doc.innerHTML =
+      '<div class="panel"><h2>About this project</h2><p>Puget Sound Logistics Intelligence screens 15 cities in King, Pierce and Snohomish counties for supply chain and distribution activity: Seattle, Tacoma, Kent, Renton, Tukwila, Auburn, Bellevue, Federal Way, SeaTac, Des Moines, Fife, Sumner, Lakewood, Puyallup and Everett. All indicators come from public sources, are joined on the Census place GEOID, and keep missing values empty instead of replacing them with zero. It was built for a GEOG 458 web mapping course and extended as a portfolio project.</p>' +
+      '<div class="row" style="margin-top:8px"><span class="tag ok">Last data processing: ' + escapeHtml(lastUpdate) + '</span><span class="tag">Raw data downloaded: ' + escapeHtml(DB.summary ? DB.summary.raw_download_date : 'n/a') + '</span><span class="tag">' + numeric.length + ' indicators, ' + complete + ' with values for all 15 cities</span><span class="tag">' + moeCount + ' ACS margin-of-error columns</span></div></div>' +
+
+      '<div class="panel"><h2>Dataset inventory</h2><div class="scroll-box" style="max-height:none"><table class="data-table"><thead><tr><th>Dataset</th><th>Publisher</th><th>Data year</th><th>Geography</th><th>Used for</th><th>Web file</th><th>Original download</th></tr></thead><tbody>' +
+      DATASETS.map(d => '<tr><td><a href="' + d.url + '" target="_blank" rel="noopener">' + escapeHtml(d.name) + '</a></td><td>' + escapeHtml(d.publisher) + '</td><td>' + escapeHtml(d.year) + '</td><td>' + escapeHtml(d.geo) + '</td><td>' + escapeHtml(d.use) + '</td><td>' + escapeHtml(d.web) + '</td><td>' + escapeHtml(d.raw) + '</td></tr>').join('') +
+      '</tbody></table></div><p class="panel-note">Every download is logged with its URL, date, size and SHA-256 checksum in raw_data/v2/download_log.csv. The original files are never edited.</p></div>' +
+
+      '<div class="panel"><h2>Processing workflow</h2><ol>' +
+      '<li><strong>Download</strong> (scripts/01_download_data.ps1): official files and ArcGIS REST queries, paged 500 to 1,000 features per request, saved unchanged in raw_data/v2.</li>' +
+      '<li><strong>Clean and validate inputs</strong>: GEOIDs checked against city names; Census annotation codes (negative values) treated as missing; exact duplicate FGTS segments removed (73); segments with no county name kept only if they lie in the study counties.</li>' +
+      '<li><strong>Project and measure</strong>: lines and polygons are measured in NAD83 / UTM zone 10N (meters). FGTS length measured this way is within 0.1% of WSDOT\'s own length field.</li>' +
+      '<li><strong>Spatial analysis</strong>: line segments are clipped to city polygons to get mileage by class; polygons are overlapped by grid sampling; point facilities are assigned by point-in-polygon; distances are straight-line from the city centroid.</li>' +
+      '<li><strong>Join</strong>: LODES blocks are assigned to places through the LEHD crosswalk; Economic Census place-county rows are summed for cities that cross county lines (Auburn is 95% King and 5% Pierce).</li>' +
+      '<li><strong>Derive</strong>: per-resident, density, share, location quotient and growth measures; ACS margins of error are propagated with the Census formulas.</li>' +
+      '<li><strong>Export</strong> (scripts/02_process_data.ps1): web geometry is simplified (Douglas-Peucker, 3 to 5 m) and written as EPSG:4326 GeoJSON, tables as CSV, plus a machine-readable data dictionary (scripts/02b_build_data_dictionary.ps1).</li>' +
+      '<li><strong>Validate</strong> (scripts/03_validate_data.ps1): feature counts, coordinate ranges, key matching, comparison with the raw source files, internal consistency. Results are in documentation/validation_report.md.</li></ol>' +
+      '<p class="panel-note">The pipeline is written in PowerShell with a small C# helper (scripts/GeoTools.cs) because Python was not installed on the build computer and no software was installed for this project.</p></div>' +
+
+      '<div class="panel"><h2>Scoring formulas (site selection)</h2>' +
+      '<div class="formula">sub-score(city, i) = 100 x (x_i - min_i) / (max_i - min_i)           higher is better\nsub-score(city, i) = 100 x (max_i - x_i) / (max_i - min_i)           lower is better (distance, cost)\nx_i = log10(value) first for size-type counts (population, working-age population, industrial acres)</div>' +
+      '<div class="formula">factor score = weighted mean of its sub-scores (equal weights; the port distance counts double in the import and export scenario)\nscore(city) = sum( w_f x factor_f ) / sum( w_f )            over the factors with data\nweights are rescaled to add up to 100%</div>' +
+      '<ul><li>Transportation: T-1/T-2 corridor miles per sq mi, straight-line distance to the nearest freight facility, straight-line distance to the nearest port.</li><li>Market demand: 2025 population estimate, median household income.</li><li>Industrial land: industrial-zoned acres (city layers through the documented crosswalk).</li><li>Labor: working-age population, unemployment rate (treated as labor slack).</li><li>Operating cost: county average annual pay in warehousing and storage (labor cost proxy only).</li></ul>' +
+      '<p><strong>Missing data rule.</strong> A full score and a rank are shown only when all five factors have data. Cities missing a factor (industrial land for Bellevue, Federal Way, Des Moines, Fife and Lakewood) get a partial-data screening value that is labeled, is not ranked and is not comparable with full scores. Missing values are never set to zero.</p>' +
+      '<p><strong>Location quotient</strong> = (city logistics jobs / city jobs) / (three-county logistics jobs / three-county jobs), with logistics = NAICS 48-49 plus 42. <strong>Index in the comparison chart</strong> = 100 x value / median of the 15 cities.</p></div>' +
+
+      '<div class="panel"><h2>Missing-data report</h2><p>' + partialIds.length + ' indicators have at least one city without a value. Values are blank in the data files and shown as "n/a" on screen.</p>' +
+      '<div class="scroll-box" style="max-height:340px;margin-top:6px"><table class="data-table"><thead><tr><th>Indicator</th><th>Status</th><th>Cities</th><th>Which cities</th><th>Reason</th></tr></thead><tbody>' + missingRows + '</tbody></table></div>' +
+      '<h4>Datasets that could not be acquired</h4><table class="data-table"><tbody>' + NOT_ACQUIRED.map(n => '<tr><td style="width:32%"><strong>' + escapeHtml(n[0]) + '</strong></td><td>' + escapeHtml(n[1]) + '</td></tr>').join('') + '</tbody></table></div>' +
+
+      '<div class="panel"><h2>Limitations</h2><ul>' +
+      '<li><strong>Workplace and residence are different.</strong> LODES jobs are counted where people work; ACS labor measures describe residents. They are labeled separately.</li>' +
+      '<li><strong>Survey error.</strong> ACS values are estimates with margins of error (shown in the comparison table). Five-year data describe 2020-2024 as a period.</li>' +
+      '<li><strong>Mixed years.</strong> Population 2025, ACS 2020-2024, Economic Census 2022, LODES 2024, FGTS 2025, facilities 2019, economic corridors 2021. Each value shows its own year.</li>' +
+      '<li><strong>Freight attributes.</strong> About half of the FGTS segments have no truck count or tonnage; count years run from 1977 to 2025 and one record reads 3035 (shown as invalid). Tonnage is a per-segment estimate and is never added into a city total. GAP and NC are WSDOT classifications and are drawn as published. Mileage counts the segments WSDOT lists, including both directions where it lists them separately.</li>' +
+      '<li><strong>Facilities.</strong> The WSDOT facility layer (2019) is not a warehouse inventory. A facility is assigned to a city by its location, which can differ from the city named in the source (for example Paine Field lies outside the Everett boundary).</li>' +
+      '<li><strong>Industrial zoning.</strong> City layers differ in date and in how roads and parcels are mapped; the share is computed against each layer\'s mapped area. The crosswalk (documentation/zoning_crosswalk.csv) reflects judgments about code names. Industrial zoning does not mean land is vacant, available or suitable.</li>' +
+      '<li><strong>Costs.</strong> Wages are county-level. No industrial rent, land price or property tax data are included.</li>' +
+      '<li><strong>Distances</strong> are straight lines from city centroids. They do not represent truck routes or travel times.</li>' +
+      '<li><strong>Regional cargo</strong> is for the Northwest Seaport Alliance as a whole and is not allocated to Seattle or Tacoma. The workbook notes that totals include volume handled at a private terminal.</li>' +
+      '<li><strong>Scoring model.</strong> Weights are a judgment, min-max scaling is sensitive to outliers, and only 15 cities are compared. Results are for screening and prioritizing further study, not site selection.</li></ul></div>' +
+
+      '<div class="panel"><h2>Indicator dictionary</h2><div class="row" style="margin-bottom:6px"><input type="search" id="dict-search" placeholder="Filter indicators" style="width:260px" aria-label="Filter indicators"><span class="muted" id="dict-count"></span></div>' +
+      '<div class="scroll-box" style="max-height:480px"><table class="data-table" id="dict-table"><thead><tr><th>Indicator</th><th>Unit</th><th>Year</th><th>Geography</th><th>Definition and method</th><th>Known limitations</th></tr></thead><tbody>' +
+      dict.map(d => '<tr><td><strong>' + escapeHtml(d.indicator_name) + '</strong><div class="muted" style="font-size:10.5px">' + escapeHtml(d.indicator_id) + '</div></td><td>' + escapeHtml(d.unit) + '</td><td>' + escapeHtml(d.reference_year) + '</td><td>' + escapeHtml(d.geography) + '</td><td>' + escapeHtml(d.definition) + '<div class="muted" style="font-size:10.5px;margin-top:2px">' + escapeHtml(d.processing_methodology) + ' Source: <a href="' + (/^http/.test(d.source_url) ? escapeHtml(d.source_url) : escapeHtml(d.source_url)) + '" target="_blank" rel="noopener">' + escapeHtml(d.source) + '</a>.</div></td><td class="muted">' + escapeHtml(d.known_limitations) + '</td></tr>').join('') +
+      '</tbody></table></div></div>' +
+
+      '<div class="panel"><h2>Download the analytical data</h2><div class="row" style="gap:6px 14px">' +
+      Object.entries({ 'city_indicators.csv': 'All city indicators and margins of error', 'data_dictionary.csv': 'Indicator definitions', 'data_dictionary.json': 'Dictionary (JSON)', 'data_coverage.csv': 'Missing-data report by city', 'county_wages.csv': 'QCEW county wages', 'nwsa_cargo_annual_teu.csv': 'Regional cargo, annual', 'nwsa_cargo_monthly_teu.csv': 'Regional cargo, monthly', 'cities.geojson': 'City polygons', 'freight_truck.geojson': 'FGTS truck corridors', 'freight_economic_corridors.geojson': 'Economic corridors', 'freight_rail.geojson': 'Rail corridors', 'freight_facilities.geojson': 'Freight facilities', 'industrial_centers.geojson': 'Industrial centers', 'industrial_zoning.geojson': 'Industrial and industrial-mixed zoning' })
+        .map(([f, t]) => '<a href="data/' + f + '" download>' + f + '</a> <span class="muted">' + t + '</span>').join('<br>') + '</div></div>';
+
+    const search = document.getElementById('dict-search');
+    const rows = Array.from(document.querySelectorAll('#dict-table tbody tr'));
+    const count = document.getElementById('dict-count');
+    const filter = () => { const q = search.value.trim().toLowerCase(); let n = 0; rows.forEach(r => { const hit = !q || r.textContent.toLowerCase().includes(q); r.classList.toggle('hidden', !hit); if (hit) n++; }); count.textContent = n + ' of ' + rows.length; };
+    search.addEventListener('input', filter); filter();
+  }
+
+  /* ====================================================================
+     10. NAVIGATION AND EVENT HANDLING
+     ==================================================================== */
+
+  const PAGE_MAP_SLOTS = { overview: 'slot-overview', freight: 'slot-freight', site: 'slot-site' };
+  const renderedPages = new Set();
+
+  function setPage(page) {
+    state.page = page;
+    document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.page === page));
+    document.querySelectorAll('.page').forEach(p => p.classList.toggle('active', p.id === 'page-' + page));
+    if (PAGE_LAYERS[page]) {
+      state.layers = Object.assign({}, PAGE_LAYERS[page]);
+      mountMapIn(PAGE_MAP_SLOTS[page]);
+    }
+    if (activePopup) { activePopup.remove(); activePopup = null; }
+    renderPage(page);
+    if (PAGE_LAYERS[page]) applyPageToMap();
+    if (location.hash !== '#' + page) history.replaceState(null, '', '#' + page);
+    // charts in a page that was hidden have no width yet: draw them again after layout
+    requestAnimationFrame(() => { chartRegistry.forEach(c => { if (c.el.clientWidth > 0) { c.width = c.el.clientWidth; c.draw(); } }); if (map) map.resize(); });
+  }
+  function renderPage(page) {
+    if (page === 'overview') renderOverview();
+    else if (page === 'compare') renderCompare();
+    else if (page === 'freight') renderFreight();
+    else if (page === 'site') renderSite();
+    else if (page === 'method' && !renderedPages.has('method')) { renderMethod(); renderedPages.add('method'); }
+  }
+
+  function wireEvents() {
+    document.getElementById('tabs').addEventListener('click', e => { const t = e.target.closest('.tab'); if (t) setPage(t.dataset.page); });
+    window.addEventListener('hashchange', () => { const p = location.hash.slice(1); if (['overview', 'compare', 'freight', 'site', 'method'].includes(p) && p !== state.page) setPage(p); });
+
+    // Map controls
+    document.getElementById('fit-btn').addEventListener('click', fitStudyArea);
+    const setLegendCollapsed = collapsed => {
+      const legend = document.getElementById('legend'); legend.classList.toggle('collapsed', collapsed);
+      legend.querySelector('header span:last-child').innerHTML = collapsed ? '+' : '&minus;';
+    };
+    const toggleLayersPanel = () => {
+      const panel = document.getElementById('layers-panel'); panel.classList.toggle('collapsed');
+      if (!panel.classList.contains('collapsed')) setLegendCollapsed(true);      // the two panels share a small map: show one at a time
+    };
+    document.getElementById('layers-btn').addEventListener('click', toggleLayersPanel);
+    document.getElementById('layers-head').addEventListener('click', toggleLayersPanel);
+    document.getElementById('legend-head').addEventListener('click', () => {
+      const legend = document.getElementById('legend');
+      setLegendCollapsed(!legend.classList.contains('collapsed'));
+      if (!legend.classList.contains('collapsed')) document.getElementById('layers-panel').classList.add('collapsed');
+    });
+    document.getElementById('layers-body').addEventListener('change', e => {
+      const id = e.target.dataset.layer; if (!id) return;
+      state.layers[id] = e.target.checked; refreshMapLayers();
+    });
+    setupSearch();
+
+    // Overview
+    document.getElementById('indicator-select').addEventListener('change', e => {
+      state.indicator = e.target.value; renderIndicatorNote(); renderRankChart(); setCityStyle({ mode: 'indicator', metric: state.indicator });
+    });
+
+    // Comparison
+    document.getElementById('city-chips').addEventListener('click', e => {
+      const chip = e.target.closest('.chip'); if (!chip) return;
+      const id = chip.dataset.id, at = state.compare.indexOf(id);
+      if (at >= 0) { if (state.compare.length > 2) state.compare.splice(at, 1); }
+      else if (state.compare.length < state.compareMax) state.compare.push(id);
+      renderCompareChips(); renderCompareTable(); renderCompareCharts();
+    });
+    document.getElementById('export-compare').addEventListener('click', () => downloadCsv('city_comparison.csv', compareCsvRows()));
+    document.getElementById('export-all').addEventListener('click', () => {
+      const header = Object.keys(DB.rows[0]);
+      downloadCsv('puget_sound_city_indicators.csv', [header].concat(DB.rows.map(r => header.map(k => r[k] === null ? '' : r[k]))));
+    });
+    document.getElementById('rank-metric').addEventListener('change', e => { state.rankMetric = e.target.value; state.rankSort = { key: 'value', dir: 'desc' }; renderRankTable(); });
+    document.getElementById('rank-table').addEventListener('click', e => {
+      const th = e.target.closest('th.sortable');
+      if (th) {
+        const key = th.dataset.sort;
+        state.rankSort = { key, dir: state.rankSort.key === key ? (state.rankSort.dir === 'asc' ? 'desc' : 'asc') : (key === 'city' || key === 'rank' ? 'asc' : 'desc') };
+        renderRankTable(); return;
+      }
+      const tr = e.target.closest('tr[data-geoid]');
+      if (tr) { selectCity(state.selected === tr.dataset.geoid ? null : tr.dataset.geoid); }
+    });
+    document.getElementById('rank-table').addEventListener('mouseover', e => { const tr = e.target.closest('tr[data-geoid]'); setHover(tr ? tr.dataset.geoid : null); });
+
+    // Freight network
+    document.getElementById('class-filters').addEventListener('change', e => { const c = e.target.dataset.class; if (c) { state.classOn[c] = e.target.checked; refreshMapLayers(); } });
+    document.getElementById('facility-filters').addEventListener('change', e => { const t = e.target.dataset.facility; if (t) { state.facilityOn[t] = e.target.checked; refreshMapLayers(); } });
+    document.querySelectorAll('input[name="truck-view"]').forEach(r => r.addEventListener('change', e => { state.truckView = e.target.value; renderFreightFilters(); refreshMapLayers(); }));
+
+    // Site selection
+    document.getElementById('preset-select').addEventListener('change', e => { if (e.target.value !== 'custom') applyPreset(e.target.value); });
+    document.getElementById('weights').addEventListener('input', e => {
+      const id = e.target.dataset.factor; if (!id) return;
+      state.weights[id] = Number(e.target.value); state.preset = 'custom';
+      updateWeightLabels(); renderPresetSelect(); renderSiteRanking(); updateSiteMap(); showSiteDetail();
+    });
+    document.getElementById('site-ranking').addEventListener('click', e => {
+      const row = e.target.closest('.rank-row'); if (!row) return;
+      selectCity(row.dataset.geoid, { fly: true });
+    });
+    document.getElementById('site-ranking').addEventListener('mouseover', e => { const row = e.target.closest('.rank-row'); setHover(row ? row.dataset.geoid : null); });
+
+    // The shared selection updates the visible page
+    selectionListeners.push(() => {
+      if (state.page === 'overview') renderRankChart();
+      else if (state.page === 'compare') renderRankTable();
+      else if (state.page === 'site') { renderSiteRanking(); showSiteDetail(); }
+    });
+    window.addEventListener('resize', () => { if (map) map.resize(); });
+  }
+
+  /* ====================================================================
+     11. START
+     ==================================================================== */
+  async function start() {
+    try {
+      await loadAllData();
+    } catch (err) {
+      document.querySelector('.stage').innerHTML = '<div class="panel" style="margin:20px"><h3>Data could not be loaded</h3><p>' + escapeHtml(err.message) + '</p><p class="muted">Open this page through a web server (for example VS Code Live Server or scripts/serve.ps1), not by double-clicking the file: browsers block local file reads.</p></div>';
+      console.error(err);
+      return;
+    }
+    const first = ['overview', 'compare', 'freight', 'site', 'method'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'overview';
+    wireEvents();
+    if (window.innerWidth <= 980) {            // small screens: start with the legend collapsed so it does not cover the map
+      document.getElementById('legend').classList.add('collapsed');
+      document.querySelector('#legend header span:last-child').innerHTML = '+';
+    }
+    initMap();
+    setPage(first);
+  }
+  start();
+  </script>
+</body>
+</html>
+

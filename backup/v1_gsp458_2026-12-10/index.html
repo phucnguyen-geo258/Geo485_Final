@@ -1,0 +1,580 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Puget Sound Supply Chain and Logistics Analysis</title>
+
+  <!-- Libraries: Mapbox GL JS (map) and D3.js (data loading and charts) -->
+  <link href="https://api.mapbox.com/mapbox-gl-js/v3.7.0/mapbox-gl.css" rel="stylesheet">
+  <script src="https://api.mapbox.com/mapbox-gl-js/v3.7.0/mapbox-gl.js"></script>
+  <script src="https://d3js.org/d3.v7.min.js"></script>
+
+  <style>
+    /* ===== Page layout: sidebar on the left, map on the right ===== */
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 14px/1.45 Arial, Helvetica, sans-serif; color: #222; }
+    #sidebar {
+      position: absolute; top: 0; bottom: 0; left: 0; width: 360px;
+      padding: 16px 18px; overflow-y: auto; background: #fff; border-right: 1px solid #999;
+    }
+    #map-area { position: absolute; top: 0; bottom: 0; left: 360px; right: 0; }
+    #map { width: 100%; height: 100%; }
+
+    /* ===== Sidebar text and controls ===== */
+    h1 { font: bold 20px/1.25 Georgia, "Times New Roman", serif; margin: 0 0 4px; }
+    h2 { font-size: 14px; margin: 18px 0 6px; padding-bottom: 3px; border-bottom: 1px solid #bbb; }
+    p { margin: 6px 0; }
+    .course { color: #555; font-size: 12px; }
+    select { width: 100%; padding: 5px; font: inherit; }
+    label { display: block; margin: 3px 0; }
+    button { font: inherit; padding: 3px 10px; margin-top: 8px; }
+    .note { font-size: 12px; color: #555; }
+    #status { color: #a40000; font-size: 12px; }
+    #city-details table { width: 100%; border-collapse: collapse; }
+    #city-details td { padding: 2px 0; vertical-align: top; }
+    #city-details td:last-child { text-align: right; white-space: nowrap; }
+
+    /* ===== D3 bar charts ===== */
+    .chart-title { font-size: 12px; font-weight: bold; margin: 10px 0 2px; }
+    .chart svg { width: 100%; height: auto; display: block; }
+    .chart text { font-size: 11px; fill: #222; }
+    .chart .bar-row { cursor: pointer; }
+    .chart .bar-row:hover rect.bar { stroke: #222; }
+
+    /* ===== Map legend and pop-ups ===== */
+    #legend {
+      position: absolute; right: 10px; bottom: 34px; width: 232px; max-height: calc(100% - 60px);
+      overflow-y: auto; padding: 8px 10px; background: #fff; border: 1px solid #999; font-size: 12px;
+    }
+    #legend h3 { font-size: 12px; margin: 8px 0 3px; }
+    #legend h3:first-child { margin-top: 0; }
+    .legend-row { display: flex; align-items: center; gap: 7px; margin: 2px 0; }
+    .key-box { flex: 0 0 22px; height: 12px; border: 1px solid #666; }
+    .key-line { flex: 0 0 22px; }
+    .key-dot { flex: 0 0 12px; height: 12px; margin: 0 5px; border-radius: 50%; border: 1px solid #fff; outline: 1px solid #666; }
+    .popup h3 { margin: 0 14px 4px 0; font-size: 13px; }
+    .popup { max-height: 280px; overflow-y: auto; }
+    .popup table { border-collapse: collapse; font-size: 12px; }
+    .popup td { padding: 1px 0; vertical-align: top; }
+    .popup td:first-child { color: #555; padding-right: 8px; white-space: nowrap; }
+    #token-message { display: none; padding: 40px; max-width: 560px; }
+
+    /* ===== Small screens: sidebar below the map ===== */
+    @media (max-width: 760px) {
+      #map-area { left: 0; height: 60vh; bottom: auto; }
+      #sidebar { top: 60vh; width: 100%; border-right: none; border-top: 1px solid #999; }
+      #legend { width: 190px; max-height: 45%; }
+    }
+  </style>
+</head>
+
+<body>
+  <!-- ===================== Sidebar ===================== -->
+  <aside id="sidebar">
+    <h1>Puget Sound Supply Chain and Logistics Analysis</h1>
+    <div class="course">GEOG 458 Final Project</div>
+    <p>Freight corridors, freight facilities and economic activity in Seattle, Tacoma, Kent,
+       Renton and Tukwila, within King and Pierce counties, Washington.</p>
+
+    <h2>Economic indicator</h2>
+    <select id="indicator-select" aria-label="Economic indicator shown on the map">
+      <option value="transport_revenue_2022_thousand">Transportation and warehousing revenue (2022)</option>
+      <option value="retail_sales_2022_thousand">Retail sales (2022)</option>
+      <option value="population_2020">Population (2020 Census)</option>
+    </select>
+
+    <h2>Map layers</h2>
+    <label><input type="checkbox" id="toggle-cities" checked> City boundaries</label>
+    <label><input type="checkbox" id="toggle-freight" checked> Truck freight corridors (FGTS)</label>
+    <label><input type="checkbox" id="toggle-economic"> Truck Freight Economic Corridors</label>
+    <label><input type="checkbox" id="toggle-facilities" checked> Freight intermodal facilities</label>
+    <button type="button" id="reset-view">Reset map view</button>
+    <p id="status" role="status"></p>
+
+    <h2>Selected city</h2>
+    <div id="city-details">Click a city on the map or a bar in a chart.</div>
+
+    <h2>City comparison</h2>
+    <div class="chart-title" id="title-population_2020">Population (2020)</div>
+    <div class="chart" id="chart-population_2020"></div>
+    <div class="chart-title" id="title-retail_sales_2022_thousand">Retail sales (2022)</div>
+    <div class="chart" id="chart-retail_sales_2022_thousand"></div>
+    <div class="chart-title" id="title-transport_revenue_2022_thousand">Transportation and warehousing revenue (2022)</div>
+    <div class="chart" id="chart-transport_revenue_2022_thousand"></div>
+
+    <h2>Data sources</h2>
+    <p class="note">
+      <a href="https://tigerweb.geo.census.gov/tigerwebmain/TIGERweb_restmapservice.html">U.S. Census Bureau TIGERweb</a>:
+      city limits (January 1, 2026) and 2020 population counts.<br>
+      <a href="https://www2.census.gov/programs-surveys/economic-census/data/2022/">U.S. Census Bureau, 2022 Economic Census</a>:
+      retail sales (NAICS 44-45) and transportation and warehousing revenue (NAICS 48-49).<br>
+      <a href="https://data.wsdot.wa.gov/arcgis/rest/services/Shared/FreightSystemData/FeatureServer">WSDOT Freight System Data</a>:
+      FGTS truck corridors, Truck Freight Economic Corridors and Freight Intermodal Facilities.
+    </p>
+    <p class="note">City totals describe economic activity inside city limits. They do not measure
+       freight volume or show whether a site is suitable for a warehouse.</p>
+  </aside>
+
+  <!-- ===================== Map ===================== -->
+  <main id="map-area">
+    <div id="map"></div>
+    <div id="token-message">
+      <h2>A Mapbox token is needed to show the map</h2>
+      <p>Open <code>index.html</code>, find <code>MAPBOX_TOKEN</code> near the top of the script,
+         and paste your own public token (it starts with <code>pk.</code>). Then reload this page.
+         The charts in the sidebar work without a token.</p>
+    </div>
+    <div id="legend" aria-label="Map legend"></div>
+  </main>
+
+  <script>
+    // =====================================================================
+    // 1. SETTINGS
+    // =====================================================================
+
+    // >>>>>>>>>> PASTE YOUR PUBLIC MAPBOX TOKEN HERE (starts with "pk.") <<<<<<<<<<
+    const MAPBOX_TOKEN = 'YOUR_MAPBOX_PUBLIC_TOKEN';
+
+    const STUDY_AREA_VIEW = { center: [-122.32, 47.44], zoom: 9.3 };
+
+    // Manual class breaks, chosen so the five cities can be told apart.
+    // Money values are in thousands of dollars, as published by the Census Bureau.
+    const INDICATORS = {
+      population_2020: {
+        title: 'Population (2020)', isMoney: false,
+        breaks: [100000, 200000, 500000]
+      },
+      retail_sales_2022_thousand: {
+        title: 'Retail sales (2022)', isMoney: true,
+        breaks: [3000000, 6000000, 20000000]
+      },
+      transport_revenue_2022_thousand: {
+        title: 'Transportation and warehousing revenue (2022)', isMoney: true,
+        breaks: [500000, 1000000, 5000000]
+      }
+    };
+    const CITY_COLORS = ['#deebf7', '#9ecae1', '#4292c6', '#08519c'];
+    const CITY_FILL_OPACITY = 0.65;
+    const CITY_FILL_ALPHA_HEX = 'a6';   // the same 0.65 opacity, written for legend colors
+
+    // FGTS tonnage classes, as defined by WSDOT (tons of truck freight).
+    const FREIGHT_CLASSES = [
+      { code: 'T-1', color: '#800026', width: 4.0, label: 'T-1: over 10 million tons/year' },
+      { code: 'T-2', color: '#e31a1c', width: 3.2, label: 'T-2: 4 to 10 million' },
+      { code: 'T-3', color: '#fd8d3c', width: 1.8, label: 'T-3: 300,000 to 4 million' },
+      { code: 'T-4', color: '#c49a00', width: 1.2, label: 'T-4: 100,000 to 300,000' },
+      { code: 'T-5', color: '#8c6d31', width: 1.0, label: 'T-5: 20,000+ tons in 60 days' },
+      { code: 'GAP', color: '#444444', width: 1.8, label: 'GAP: data too old to classify' },
+      { code: 'NC',  color: '#aaaaaa', width: 0.8, label: 'NC / not reported' }
+    ];
+
+    const ECONOMIC_CORRIDOR_TYPES = [
+      { code: 'T-1 freight corridors', color: '#00441b', label: 'T-1 freight corridors' },
+      { code: 'T-2 freight corridors', color: '#238b45', label: 'T-2 freight corridors' },
+      { code: 'Alternative Freight Routes', color: '#7a0177', label: 'Alternative freight routes' },
+      { code: 'First/Last Mile Connector Routes to T1/T2 Corridors', color: '#02818a', label: 'First/last mile connectors' }
+    ];
+    const ECONOMIC_OTHER_COLOR = '#777777';
+
+    const FACILITY_TYPES = [
+      { code: 'Port', color: '#0047ab', label: 'Port' },
+      { code: 'Rail', color: '#111111', label: 'Rail terminal' },
+      { code: 'Cargo Airport', color: '#8e44ad', label: 'Cargo airport' }
+    ];
+
+    // =====================================================================
+    // 2. STATE
+    // =====================================================================
+    let cityData;                 // city polygons with CSV values attached
+    let map;                      // Mapbox map (stays empty without a token)
+    let selectedCity = null;
+    let currentIndicator = document.getElementById('indicator-select').value;
+
+    // =====================================================================
+    // 3. HELPER FUNCTIONS
+    // =====================================================================
+    function formatValue(value, key) {
+      if (value === null || value === undefined || value === '') return 'Not reported';
+      if (!INDICATORS[key].isMoney) return d3.format(',')(value);
+      return d3.format('$.3s')(value * 1000).replace('G', ' billion').replace('M', ' million').replace('k', ' thousand');
+    }
+
+    function shortValue(value, key) {
+      if (!INDICATORS[key].isMoney) return d3.format(',')(value);
+      return d3.format('$.3s')(value * 1000).replace('G', 'B');
+    }
+
+    // Data text is escaped before being placed in HTML.
+    function escapeHtml(text) {
+      return String(text).replace(/[&<>"']/g, character => '&#' + character.charCodeAt(0) + ';');
+    }
+
+    // Build a two-column table, replacing empty values with "Not reported".
+    function attributeTable(rows) {
+      return '<table>' + rows.map(([name, value]) => {
+        const shown = (value === null || value === undefined || value === '') ? 'Not reported' : value;
+        return `<tr><td>${escapeHtml(name)}</td><td>${escapeHtml(shown)}</td></tr>`;
+      }).join('') + '</table>';
+    }
+
+    function numberOrNull(value) {
+      return (value === null || value === undefined) ? null : d3.format(',')(value);
+    }
+
+    // Smallest rectangle around a Polygon or MultiPolygon, for zooming.
+    function featureBounds(feature) {
+      const points = feature.geometry.coordinates.flat(feature.geometry.type === 'Polygon' ? 1 : 2);
+      return [
+        [d3.min(points, p => p[0]), d3.min(points, p => p[1])],
+        [d3.max(points, p => p[0]), d3.max(points, p => p[1])]
+      ];
+    }
+
+    // =====================================================================
+    // 4. D3 CHARTS AND SIDEBAR
+    // =====================================================================
+    function drawCharts() {
+      for (const key of Object.keys(INDICATORS)) {
+        const rows = cityData.features.map(f => f.properties).sort((a, b) => b[key] - a[key]);
+        const rowHeight = 20, width = 320, labelWidth = 58, valueWidth = 66;
+        const x = d3.scaleLinear()
+          .domain([0, d3.max(rows, d => d[key])])
+          .range([0, width - labelWidth - valueWidth]);
+
+        const svg = d3.select(`#chart-${key}`).html('').append('svg')
+          .attr('viewBox', `0 0 ${width} ${rows.length * rowHeight}`)
+          .attr('role', 'img')
+          .attr('aria-label', `Bar chart of ${INDICATORS[key].title} by city`);
+
+        const row = svg.selectAll('g').data(rows).join('g')
+          .attr('class', 'bar-row')
+          .attr('transform', (d, i) => `translate(0, ${i * rowHeight})`)
+          .on('click', (event, d) => selectCity(d.city, true));
+
+        row.append('rect').attr('width', width).attr('height', rowHeight).attr('fill', 'transparent');
+        row.append('text').attr('y', 14).text(d => d.city);
+        row.append('rect').attr('class', 'bar')
+          .attr('x', labelWidth).attr('y', 3).attr('height', 14)
+          .attr('width', d => Math.max(1, x(d[key])))
+          .attr('fill', d => d.city === selectedCity ? '#e5007e' : (key === currentIndicator ? '#2171b5' : '#a6a6a6'));
+        row.append('text')
+          .attr('x', d => labelWidth + Math.max(1, x(d[key])) + 4).attr('y', 14)
+          .text(d => shortValue(d[key], key));
+
+        d3.select(`#title-${key}`)
+          .text(INDICATORS[key].title + (key === currentIndicator ? ' (shown on map)' : ''));
+      }
+    }
+
+    function selectCity(cityName, zoomToCity) {
+      selectedCity = cityName;
+      const feature = cityData.features.find(f => f.properties.city === cityName);
+      const p = feature.properties;
+
+      document.getElementById('city-details').innerHTML = `<strong>${escapeHtml(p.city)}</strong>` + attributeTable([
+        ['Population (2020)', formatValue(p.population_2020, 'population_2020')],
+        ['Retail sales (2022)', formatValue(p.retail_sales_2022_thousand, 'retail_sales_2022_thousand')],
+        ['Transportation and warehousing revenue (2022)', formatValue(p.transport_revenue_2022_thousand, 'transport_revenue_2022_thousand')],
+        ['Land area', p.land_sqmi + ' sq mi']
+      ]);
+
+      drawCharts();
+      if (map && map.getLayer('city-selected')) {
+        map.setFilter('city-selected', ['==', ['get', 'city'], cityName]);
+        if (zoomToCity) map.fitBounds(featureBounds(feature), { padding: 60 });
+      }
+    }
+
+    // =====================================================================
+    // 5. LEGEND (rebuilt whenever the indicator or a layer changes)
+    // =====================================================================
+    function layerIsOn(name) {
+      return document.getElementById(`toggle-${name}`).checked;
+    }
+
+    function updateLegend() {
+      let html = '';
+      const boxRow = (color, text) => `<div class="legend-row"><span class="key-box" style="background:${color}"></span>${text}</div>`;
+      const lineRow = (color, width, text) => `<div class="legend-row"><span class="key-line" style="border-top:${Math.max(2, width)}px solid ${color}"></span>${text}</div>`;
+      const dotRow = (color, text) => `<div class="legend-row"><span class="key-dot" style="background:${color}"></span>${text}</div>`;
+
+      if (layerIsOn('cities')) {
+        const { title, breaks } = INDICATORS[currentIndicator];
+        const text = value => shortValue(value, currentIndicator).replace('.00', '');
+        // Add transparency to the swatch so that it matches the fill on the map.
+        const fill = index => CITY_COLORS[index] + CITY_FILL_ALPHA_HEX;
+        html += `<h3>${title}</h3>`;
+        html += boxRow(fill(0), `Under ${text(breaks[0])}`);
+        html += boxRow(fill(1), `${text(breaks[0])} to under ${text(breaks[1])}`);
+        html += boxRow(fill(2), `${text(breaks[1])} to under ${text(breaks[2])}`);
+        html += boxRow(fill(3), `${text(breaks[2])} or more`);
+      }
+      if (layerIsOn('freight')) {
+        html += '<h3>FGTS truck corridor class</h3>';
+        html += FREIGHT_CLASSES.map(c => lineRow(c.color, c.width, c.label)).join('');
+      }
+      if (layerIsOn('economic')) {
+        html += '<h3>Economic corridors (wide bands)</h3>';
+        html += ECONOMIC_CORRIDOR_TYPES.map(t => lineRow(t.color, 6, t.label)).join('');
+        html += lineRow(ECONOMIC_OTHER_COLOR, 6, 'Type not reported');
+      }
+      if (layerIsOn('facilities')) {
+        html += '<h3>Freight facilities</h3>';
+        html += FACILITY_TYPES.map(t => dotRow(t.color, t.label)).join('');
+      }
+
+      const legend = document.getElementById('legend');
+      legend.innerHTML = html;
+      legend.style.display = html ? 'block' : 'none';
+    }
+
+    // =====================================================================
+    // 6. MAP LAYERS
+    // =====================================================================
+
+    // Which map layers belong to each checkbox
+    const LAYER_GROUPS = {
+      cities: ['city-fill', 'city-outline', 'city-selected'],
+      freight: ['freight-lines'],
+      economic: ['economic-lines'],
+      facilities: ['facility-points']
+    };
+
+    function applyVisibility(name) {
+      if (!map) return;
+      for (const layerId of LAYER_GROUPS[name]) {
+        if (map.getLayer(layerId)) {
+          map.setLayoutProperty(layerId, 'visibility', layerIsOn(name) ? 'visible' : 'none');
+        }
+      }
+    }
+
+    function cityFillExpression() {
+      const breaks = INDICATORS[currentIndicator].breaks;
+      return ['step', ['get', currentIndicator],
+        CITY_COLORS[0], breaks[0], CITY_COLORS[1], breaks[1], CITY_COLORS[2], breaks[2], CITY_COLORS[3]];
+    }
+
+    // Mapbox "match" expression: attribute value -> style value
+    function matchExpression(attribute, classes, styleKey, fallback) {
+      const expression = ['match', ['to-string', ['get', attribute]]];
+      for (const item of classes) expression.push(item.code, item[styleKey]);
+      expression.push(fallback);
+      return expression;
+    }
+
+    function addMapLayers() {
+      // Draw polygons and lines underneath the basemap's place labels.
+      const firstLabel = map.getStyle().layers.find(layer => layer.type === 'symbol');
+      const beforeId = firstLabel ? firstLabel.id : undefined;
+
+      map.addSource('cities', { type: 'geojson', data: cityData });
+      map.addSource('economic', { type: 'geojson', data: 'data/economic_corridors.geojson' });
+      map.addSource('freight', { type: 'geojson', data: 'data/freight.geojson' });
+      map.addSource('facilities', { type: 'geojson', data: 'data/facilities.geojson' });
+
+      map.addLayer({ id: 'city-fill', type: 'fill', source: 'cities',
+        paint: { 'fill-color': cityFillExpression(), 'fill-opacity': CITY_FILL_OPACITY } }, beforeId);
+      map.addLayer({ id: 'city-outline', type: 'line', source: 'cities',
+        paint: { 'line-color': '#08306b', 'line-width': 1.2 } }, beforeId);
+
+      map.addLayer({ id: 'economic-lines', type: 'line', source: 'economic',
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': matchExpression('corridor_type', ECONOMIC_CORRIDOR_TYPES, 'color', ECONOMIC_OTHER_COLOR),
+          'line-width': ['interpolate', ['linear'], ['zoom'], 8, 4, 13, 11],
+          'line-opacity': 0.45
+        } }, beforeId);
+
+      const classColor = matchExpression('fgts_class', FREIGHT_CLASSES, 'color', '#aaaaaa');
+      const classWidth = matchExpression('fgts_class', FREIGHT_CLASSES, 'width', 0.8);
+      map.addLayer({ id: 'freight-lines', type: 'line', source: 'freight',
+        layout: {
+          'line-cap': 'round', 'line-join': 'round',
+          // heavier tonnage classes are drawn on top
+          'line-sort-key': ['match', ['to-string', ['get', 'fgts_class']], 'T-1', 6, 'T-2', 5, 'T-3', 4, 'T-4', 3, 'T-5', 2, 1]
+        },
+        paint: {
+          'line-color': classColor,
+          'line-width': ['interpolate', ['linear'], ['zoom'], 8, ['*', 0.6, classWidth], 13, ['*', 1.8, classWidth]]
+        } }, beforeId);
+
+      map.addLayer({ id: 'city-selected', type: 'line', source: 'cities',
+        filter: ['==', ['get', 'city'], selectedCity || ''],
+        paint: { 'line-color': '#e5007e', 'line-width': 4 } });
+
+      map.addLayer({ id: 'facility-points', type: 'circle', source: 'facilities',
+        paint: {
+          'circle-color': matchExpression('facility_type', FACILITY_TYPES, 'color', '#777777'),
+          'circle-radius': 7,
+          'circle-stroke-color': '#ffffff',
+          'circle-stroke-width': 2
+        } });
+
+      Object.keys(LAYER_GROUPS).forEach(applyVisibility);
+    }
+
+    // =====================================================================
+    // 7. POP-UPS
+    // =====================================================================
+    function popupContent(feature) {
+      const p = feature.properties;
+      // Mapbox drops empty (null) attributes from clicked features, hence the "??".
+      if (feature.layer.id === 'facility-points') {
+        return `<h3>${escapeHtml(p.name)}</h3>` + attributeTable([
+          ['Type', p.facility_type], ['Owner', p.owner], ['Address', p.address], ['County (source)', p.county]
+        ]);
+      }
+      if (feature.layer.id === 'freight-lines') {
+        const tonnage = numberOrNull(p.truck_tonnage);
+        const percent = (p.truck_percent ?? null) === null ? null : p.truck_percent + '%';
+        // State highways often have no road name. Their WSDOT route ID begins
+        // with the 3-digit state route number (e.g. "005" is I-5).
+        const stateRoute = p.ownership === 'WSDOT' && /^(\d{3})(?!\d)/.exec(p.route_id);
+        const title = p.road_name ?? (stateRoute ? `State Route ${Number(stateRoute[1])}` : 'Road name not reported');
+        return `<h3>${escapeHtml(title)}</h3>` + attributeTable([
+          ['FGTS class', p.fgts_class],
+          ['Annual truck tonnage', tonnage],
+          ['Daily trucks (AADT)', numberOrNull(p.truck_aadt)],
+          ['Truck share of traffic', percent],
+          ['Truck data year', p.data_year],
+          ['Road number', p.road_number],
+          ['WSDOT route ID', p.route_id],
+          ['Segment', p.description],
+          ['Ownership', p.ownership]
+        ]);
+      }
+      if (feature.layer.id === 'economic-lines') {
+        return `<h3>${escapeHtml(p.road_name ?? p.description ?? 'Economic corridor')}</h3>` + attributeTable([
+          ['Corridor type', p.corridor_type],
+          ['FGTS class', p.fgts_class],
+          ['Road number', p.road_number],
+          ['Description', p.description],
+          ['From', p.start_location],
+          ['To', p.end_location],
+          ['County', p.county]
+        ]);
+      }
+      return `<h3>${escapeHtml(p.city)}</h3>` + attributeTable([
+        [INDICATORS[currentIndicator].title, formatValue(p[currentIndicator], currentIndicator)],
+        ['Census GEOID', p.geoid]
+      ]);
+    }
+
+    function setUpMapClicks() {
+      // Order matters: points first, then lines, then polygons.
+      const clickOrder = ['facility-points', 'freight-lines', 'economic-lines', 'city-fill'];
+
+      function featureAt(point) {
+        // A few pixels of tolerance so that thin lines are easy to click.
+        const box = [[point.x - 4, point.y - 4], [point.x + 4, point.y + 4]];
+        for (const layerId of clickOrder) {
+          const found = map.queryRenderedFeatures(box, { layers: [layerId] });
+          if (found.length) return found[0];
+        }
+        return null;
+      }
+
+      map.on('click', event => {
+        const feature = featureAt(event.point);
+        if (!feature) return;
+        if (feature.layer.id === 'city-fill') selectCity(feature.properties.city, false);
+
+        let content = popupContent(feature);
+        if (feature.layer.id === 'facility-points') {
+          // Some facilities sit close together, so list every one under the click.
+          const { x, y } = event.point;
+          const nearby = map.queryRenderedFeatures([[x - 8, y - 8], [x + 8, y + 8]], { layers: ['facility-points'] });
+          const byName = new Map(nearby.map(f => [f.properties.name, f]));
+          content = [...byName.values()].map(popupContent).join('<hr>');
+        }
+
+        new mapboxgl.Popup({ maxWidth: '300px' })
+          .setLngLat(event.lngLat)
+          .setHTML(`<div class="popup">${content}</div>`)
+          .addTo(map);
+      });
+
+      map.on('mousemove', event => {
+        map.getCanvas().style.cursor = featureAt(event.point) ? 'pointer' : '';
+      });
+    }
+
+    function createMap() {
+      if (!MAPBOX_TOKEN.startsWith('pk.')) {
+        document.getElementById('token-message').style.display = 'block';
+        document.getElementById('map').style.display = 'none';
+        return;
+      }
+      mapboxgl.accessToken = MAPBOX_TOKEN;
+      map = new mapboxgl.Map({
+        container: 'map',
+        style: 'mapbox://styles/mapbox/light-v11',
+        projection: 'mercator',
+        center: STUDY_AREA_VIEW.center,
+        zoom: STUDY_AREA_VIEW.zoom,
+        customAttribution: 'Freight data: WSDOT | Boundaries and statistics: U.S. Census Bureau'
+      });
+      map.addControl(new mapboxgl.NavigationControl(), 'top-right');
+      map.addControl(new mapboxgl.ScaleControl({ unit: 'imperial' }), 'bottom-left');
+      map.on('load', () => {
+        addMapLayers();
+        setUpMapClicks();
+      });
+      map.on('error', event => {
+        console.error(event.error);
+        document.getElementById('status').textContent =
+          'Map error: ' + event.error.message + ' (check the Mapbox token and your connection).';
+      });
+    }
+
+    // =====================================================================
+    // 8. CONTROLS
+    // =====================================================================
+    document.getElementById('indicator-select').addEventListener('change', event => {
+      currentIndicator = event.target.value;
+      if (map && map.getLayer('city-fill')) {
+        map.setPaintProperty('city-fill', 'fill-color', cityFillExpression());
+      }
+      drawCharts();
+      updateLegend();
+    });
+
+    for (const name of Object.keys(LAYER_GROUPS)) {
+      document.getElementById(`toggle-${name}`).addEventListener('change', () => {
+        applyVisibility(name);
+        updateLegend();
+      });
+    }
+
+    document.getElementById('reset-view').addEventListener('click', () => {
+      if (map) map.flyTo(STUDY_AREA_VIEW);
+    });
+
+    // =====================================================================
+    // 9. LOAD DATA AND START
+    // =====================================================================
+    Promise.all([
+      d3.json('data/cities.geojson'),
+      d3.csv('data/economic_data.csv', d3.autoType)
+    ]).then(([cities, economicRows]) => {
+      // Join the CSV to the city polygons by city name.
+      const rowsByCity = new Map(economicRows.map(row => [row.city, row]));
+      for (const feature of cities.features) {
+        const row = rowsByCity.get(feature.properties.city);
+        if (!row) throw new Error('No CSV row for city: ' + feature.properties.city);
+        for (const key of Object.keys(INDICATORS)) feature.properties[key] = row[key];
+      }
+      cityData = cities;
+      drawCharts();
+      updateLegend();
+      createMap();
+    }).catch(error => {
+      console.error(error);
+      document.getElementById('status').textContent =
+        'The data could not be loaded. Open this page through a local web server (for example VS Code Live Server), not by double-clicking the file.';
+    });
+  </script>
+</body>
+</html>

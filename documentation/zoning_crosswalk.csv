@@ -1,0 +1,21 @@
+﻿city,source_field,match_regex,normalized_class,source_meaning,basis,confidence
+Seattle,BASE_ZONE,^(MML|UI|IB) ,Industrial,Maritime Manufacturing and Logistics / Urban Industrial / Industrial Buffer,Zone names in the city layer field ZONING_DESC; city category is Industrial,high
+Seattle,BASE_ZONE,^(IC-|II ),Industrial-mixed,Industrial Commercial / Industry and Innovation,Zone names in the city layer field ZONING_DESC; industrial uses mixed with commercial and office,high
+Tacoma,BaseZone,^(M1|M2)$,Industrial,M-1 Light Industrial / M-2 Heavy Industrial,Tacoma municipal code zone names (the layer holds codes only),medium
+Tacoma,BaseZone,^CIX$,Industrial-mixed,Commercial Industrial mixed-use,Tacoma municipal code zone name (the layer holds codes only),medium
+Tacoma,BaseZone,^PDB$,Not counted,Planned Development Business,Business park district; not classified as industrial,medium
+Auburn,ZONINGNAME,^(M-1|M-2)$,Industrial,M-1 Light Industrial District / M-2 Heavy Industrial District,ZONINGDEFINITION in the City of Auburn (WA) layer; only STATUS=EXISTING and ZONINGTYPE=STANDARD records are used,high
+Auburn,ZONINGNAME,^DUC M-1$,Industrial-mixed,Downtown Urban Center - Light Industrial,ZONINGDEFINITION in the City of Auburn (WA) layer,high
+Auburn,ZONINGNAME,^LF$,Not counted,Airport Landing Field District,Airport land; not classified as industrial,high
+Kent,Short_Name,^(I1|I2|I3)$,Industrial,Industrial Business / Mixed Industrial / Heavy Industrial,Zoning_District description in the city layer,high
+Kent,Short_Name,^CM$,Industrial-mixed,Commercial Manufacturing,Zoning_District description in the city layer,high
+Renton,Zone,^(IH|IM|IL)$,Industrial,Industrial Heavy / Medium / Light,Renton municipal code zone names (the layer holds codes only),medium
+Tukwila,ZoningCode,^(LI|HI|MIC/L|MIC/H)$,Industrial,Light Industrial / Heavy Industrial / Manufacturing Industrial Center (Light or Heavy),ZoningDescription in the city layer,high
+Tukwila,ZoningCode,^CLI$,Industrial-mixed,Commercial Light Industrial,ZoningDescription in the city layer,high
+SeaTac,Zoning,^I$,Industrial,Industrial,ZoningDesc in the city layer,high
+SeaTac,Zoning,^AVO$,Not counted,Aviation Operations,Airport operations land; not classified as industrial,high
+Sumner,Zoning_Des,^(Heavy|Light) Industrial$,Industrial,Heavy Industrial / Light Industrial,Zoning_Des description in the city layer,high
+Puyallup,ZONING,^(ML|MP)$,Industrial,Light Manufacturing / Manufacturing Park,Puyallup zoning code naming (the layer holds codes only),medium
+Puyallup,ZONING,^LMX$,Not counted,Code meaning not documented in the layer,Left out because the meaning could not be confirmed from the layer,low
+Everett,zone,^(HI|LI)$,Industrial,Heavy Industrial / Light Industrial,zone_desc and type fields in the county-hosted city layer,high
+Everett,zone,^LI-MU$,Industrial-mixed,Light Industrial - Mixed Use,zone_desc in the layer,high

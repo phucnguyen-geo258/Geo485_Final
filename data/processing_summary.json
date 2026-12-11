@@ -1,0 +1,20 @@
+{
+    "processed_on":  "2026-12-11",
+    "raw_download_date":  "2026-12-11",
+    "lodes_region_jobs_2024":  2132414,
+    "fgts_segments_downloaded":  9991,
+    "fgts_duplicates_removed":  73,
+    "fgts_segments_kept":  9918,
+    "fgts_length_check_miles":  {
+                                    "computed_in_utm10":  4064.6,
+                                    "length_field_in_source":  4067.3
+                                },
+    "cities":  15,
+    "indicator_columns":  107,
+    "notes":  [
+                  "Auburn crosses counties: Pierce 5%, King 95%",
+                  "FGTS truck segments with no county name in the source: 34; 15 lie in the study counties and were kept",
+                  "FGTS truck segments: 9991 downloaded, 73 exact duplicate records (same geometry, route, class and tonnage) removed, 9918 kept",
+                  "FGTS length check: 4,064.6 mi measured in UTM 10N vs 4,067.3 mi in the source Length field"
+              ]
+}

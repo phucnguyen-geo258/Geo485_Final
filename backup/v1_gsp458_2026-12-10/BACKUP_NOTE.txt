@@ -1,0 +1,1 @@
+﻿Working version 1 of the GEOG 458 final project, copied on 2026-12-11 before the Version 2.0 redesign. Open index.html through a local web server. raw_data/ was not copied: it is unchanged in the project root, and Version 2.0 only adds new subfolders to it.

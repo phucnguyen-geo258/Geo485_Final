@@ -1,6 +1,0 @@
-city,lat,lon,population_2020,land_sqmi_2020,transport_revenue_2022_thousand,retail_sales_2022_thousand,source
-Seattle,47.6062,-122.3321,737015,83.83,9013226,79126653,https://www.census.gov/quickfacts/fact/table/seattlecitywashington/BZA010223
-Tacoma,47.2529,-122.4443,219346,49.71,2190276,4716423,https://www.census.gov/quickfacts/fact/table/tacomacitywashington/AFN120222
-Kent,47.3809,-122.2348,136588,33.75,1509860,9399281,https://www.census.gov/quickfacts/fact/table/kentcitywashington/POP815223
-Renton,47.4829,-122.2171,106785,23.47,692797,2578444,https://www.census.gov/quickfacts/fact/table/rentoncitywashington/LFE305224
-Tukwila,47.474,-122.261,21798,9.19,398226,1927783,https://www.census.gov/quickfacts/fact/table/tukwilacitywashington/RTN130222
